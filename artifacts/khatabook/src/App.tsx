@@ -1,6 +1,5 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { signOutFirebase } from '@/lib/firebaseClient';
-import { ensureSupabaseAppSession, signOutSupabase } from '@/lib/supabaseAuth';
+import { ensureSupabaseAppSession } from '@/lib/supabaseAuth';
 import { Switch, Route, useLocation, Router as WouterRouter, Redirect } from 'wouter';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Toaster, toast } from 'sonner';
@@ -10,7 +9,8 @@ import { ConnectionStateProvider, useConnectionState } from '@/context/connectio
 import { LandingPage } from '@/pages/landing';
 import { PrivacyPolicyPage } from '@/pages/privacy-policy';
 import { SupportPage } from '@/pages/support';
-import { fetchMe, phoneLogout } from '@/lib/phoneAuth';
+import { fetchMe } from '@/lib/phoneAuth';
+import { StaffAccessRemovedScreen } from '@/components/staff-access-removed-screen';
 import { authMeQueryKey, authRouteMeQueryKey } from '@/lib/authQueryKeys';
 import { clearEntriesForScope } from '@/lib/entryOutbox';
 import { authenticatedLandingPath } from '@/lib/auth-route-policy';
@@ -874,56 +874,6 @@ function AppRouter({ onNetworkFailure, onSettled }: { onNetworkFailure: () => vo
       </LanguageProvider>
       )}
     </>
-  );
-}
-
-function StaffAccessRemovedScreen() {
-  const [, setLocation] = useLocation();
-  const queryClient = useQueryClient();
-  const [signingOut, setSigningOut] = useState(false);
-
-  const continueToSignIn = async () => {
-    if (signingOut) return;
-    setSigningOut(true);
-    await Promise.all([
-      phoneLogout().catch(() => {}),
-      signOutFirebase().catch(() => {}),
-      signOutSupabase().catch(() => {}),
-    ]);
-    clearOfflineIdentity();
-    clearAllPendingUploads();
-    localStorage.removeItem('selected_business_id');
-    queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'auth-me' });
-    setLocation('/sign-in');
-    // Drop the retained STAFF_ACCESS_REVOKED error after explicit sign-out,
-    // otherwise AppRouter keeps rendering this screen even on /sign-in.
-    void queryClient.resetQueries({ queryKey: authMeQueryKey(), exact: true });
-  };
-
-  return (
-    <main className="flex min-h-[100dvh] items-center justify-center bg-slate-50 px-5 py-10">
-      <section
-        role="alert"
-        className="w-full max-w-md rounded-2xl border border-amber-200 bg-white p-7 text-center shadow-sm"
-      >
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 text-amber-700" aria-hidden="true">
-          !
-        </div>
-        <h1 className="text-xl font-bold text-slate-900">Staff access removed</h1>
-        <p className="mt-3 text-sm leading-6 text-slate-600">
-          এই খাতার অ্যাক্সেস সরিয়ে দেওয়া হয়েছে। পুরোনো খাতার হিসাব আর দেখা বা পরিবর্তন করা যাবে না।
-          আবার আপনার ফোন নম্বর বা Google দিয়ে সাইন ইন করলে নিজের আলাদা, খালি খাতা ব্যবহার করতে পারবেন।
-        </p>
-        <button
-          type="button"
-          onClick={() => void continueToSignIn()}
-          disabled={signingOut}
-          className="mt-6 min-h-11 w-full rounded-xl bg-[#0A4384] px-4 font-semibold text-white hover:bg-[#08376d] disabled:opacity-60"
-        >
-          {signingOut ? 'Signing out…' : 'Continue to sign in'}
-        </button>
-      </section>
-    </main>
   );
 }
 

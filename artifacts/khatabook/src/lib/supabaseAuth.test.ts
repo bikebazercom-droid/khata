@@ -87,4 +87,16 @@ describe('Supabase Google sign-in bridge', () => {
     }));
     expect(mockAuth.signOut).toHaveBeenCalledOnce();
   });
+
+  it('clears the Google session when the removed staff cookie returns 403', async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(null, { status: 403 }));
+    await signOutSupabase();
+    expect(mockAuth.signOut).toHaveBeenCalledOnce();
+  });
+
+  it('still clears the Google session when the logout audit cannot be reached', async () => {
+    vi.mocked(fetch).mockRejectedValue(new Error('Network unavailable'));
+    await expect(signOutSupabase()).rejects.toThrow('Network unavailable');
+    expect(mockAuth.signOut).toHaveBeenCalledOnce();
+  });
 });

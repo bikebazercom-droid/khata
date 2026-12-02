@@ -33,7 +33,9 @@ export async function createPersonalBookForRemovedStaff(
         .where(and(eq(workerInvitesTable.status, "pending"), or(...identities))).limit(1);
       if (pending) return current;
     }
-    const name = "আমার খাতা";
+    // An empty name is the existing first-book onboarding marker. A released
+    // worker must choose their own company name, not inherit a default.
+    const name = "";
     const [book] = await tx.insert(businessesTable).values({ name }).returning();
     await tx.insert(businessSettingsTable).values({ businessId: book!.id, storeName: name });
     await tx.delete(workerPartyAssignmentsTable).where(eq(workerPartyAssignmentsTable.userId, current.id));

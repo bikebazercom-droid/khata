@@ -116,16 +116,20 @@ export async function exchangeFirebaseSession(credential: UserCredential): Promi
 }
 
 export async function signOutFirebase(): Promise<void> {
-  const response = await fetch('/api/auth/logout-event', {
-    method: 'POST',
-    credentials: 'include',
-  });
-  if (!response.ok && response.status !== 401) {
-    throw new Error('The server could not confirm sign-out.');
+  try {
+    const response = await fetch('/api/auth/logout-event', {
+      method: 'POST',
+      credentials: 'include',
+    });
+    if (!response.ok && response.status !== 401 && response.status !== 403) {
+      throw new Error('The server could not confirm sign-out.');
+    }
+  } finally {
+    // Clear the provider even when the server has already revoked this user.
+    const auth = getFirebaseAuth();
+    const { signOut } = await import('firebase/auth');
+    await signOut(auth);
   }
-  const auth = getFirebaseAuth();
-  const { signOut } = await import('firebase/auth');
-  await signOut(auth);
 }
 
 export function subscribeFirebaseEmail(onEmail: (email: string | null) => void): () => void {

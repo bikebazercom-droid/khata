@@ -72,17 +72,22 @@ export async function ensureSupabaseAppSession(): Promise<boolean> {
 }
 
 export async function signOutSupabase(): Promise<void> {
-  const response = await fetch('/api/auth/logout-event', {
-    method: 'POST',
-    credentials: 'include',
-  });
-  if (!response.ok && response.status !== 401) {
-    throw new Error('The server could not confirm sign-out.');
+  try {
+    const response = await fetch('/api/auth/logout-event', {
+      method: 'POST',
+      credentials: 'include',
+    });
+    if (!response.ok && response.status !== 401 && response.status !== 403) {
+      throw new Error('The server could not confirm sign-out.');
+    }
+  } finally {
+    // A removed staff cookie is already rejected. That must not keep its
+    // persisted Google session available to silently sign in again.
+    exchangedAccessToken = '';
+    pendingExchange = undefined;
+    const { error } = await getSupabaseAuthClient().auth.signOut();
+    if (error) throw error;
   }
-  exchangedAccessToken = '';
-  pendingExchange = undefined;
-  const { error } = await getSupabaseAuthClient().auth.signOut();
-  if (error) throw error;
 }
 
 export function subscribeSupabaseEmail(onEmail: (email: string | null) => void): () => void {

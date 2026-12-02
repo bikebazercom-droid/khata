@@ -141,6 +141,11 @@ describe("removed workers can use a separate private book after verified sign-in
     expect(me.body.role).toBe("owner");
     expect(me.body.userId).toBe(staff.id);
     expect(me.body.businessId).not.toBe(originalBook);
+    expect(me.body.businessName).toBe("");
+    expect(me.body.needsBookName).toBe(true);
+    const [settings] = await db.select().from(businessSettingsTable)
+      .where(eq(businessSettingsTable.businessId, me.body.businessId));
+    expect(settings?.storeName).toBe("");
     expect((await request(app).get("/owner/parties").set("Cookie", cookie)).body).toEqual([]);
     expect((await request(app).get(`/parties/${partyId}`).set("Cookie", cookie)).status).toBe(404);
     expect((await request(app).get("/owner/parties").set("Cookie", cookie).set("x-business-id", originalBook)).status).toBe(403);
