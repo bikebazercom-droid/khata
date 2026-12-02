@@ -126,6 +126,9 @@ export function useRealtimeSync(
       const now = Date.now();
       if (now - lastForegroundRefreshAt < 2_000) return;
       lastForegroundRefreshAt = now;
+      // A suspended WebView may retain an apparently open but dead stream.
+      // Replace it instead of waiting up to 45 seconds for its watchdog.
+      es.reconnect();
       void qcRef.current.invalidateQueries({ queryKey: getListPartiesQueryKey() });
       void qcRef.current.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() });
       // Include the open ledger, not only the home list, after app switching.
@@ -170,7 +173,25 @@ export function useRealtimeSync(
     }
     const fallbackTimer = window.setInterval(() => {
       if (!connected) void fallbackRefresh();
-    }, 5000);
+      else if (document.visibilityState !== 'hidden') {
+        // Receiving "connected" or proxy heartbeat bytes does not prove the
+        // database listener is still delivering writes. Reconcile active
+        // ledger reads as a safety net even while the HTTP stream stays open.
+        // Do not refetch auth/settings, cancel a live refetch, or replay writes.
+        void qc.refetchQueries({
+          type: 'active',
+          predicate: (query) => {
+            const path = query.queryKey[0];
+            if (typeof path !== 'string') return false;
+            const scope = query.queryKey.at(-1);
+            if (scope && typeof scope === 'object' && 'activeBusinessId' in scope &&
+                scope.activeBusinessId !== '__default_business__' &&
+                scope.activeBusinessId !== (businessId ?? '__default_business__')) return false;
+            return /^\/api\/(?:parties(?:\/[^/]+(?:\/ledger-entries)?)?|dashboard\/summary|ledger-entries)$/.test(path);
+          },
+        }, { cancelRefetch: false });
+      }
+    }, 3000);
 
     function handleVisibilityChange() {
       if (document.visibilityState === 'hidden') {
@@ -200,6 +221,7 @@ export function useRealtimeSync(
       // triggers invalidateQueries. This listener is a safety net for the
       // window between the browser regaining network and the SSE handshake
       // completing — keeps the cache current as quickly as possible.
+      es.reconnect();
       void refreshAfterNetworkRestore();
     }
 

@@ -12,6 +12,7 @@
  */
 
 import pg from "pg";
+import { randomUUID } from "node:crypto";
 import { pool } from "@workspace/db";
 import { logger } from "./logger";
 
@@ -56,6 +57,14 @@ function channelFor(businessId: string): string {
 // PG notifications to every handler registered under the matching businessId.
 
 const registry = new Map<string, Set<Handler>>();
+const publisherId = randomUUID();
+
+function deliverLocally(businessId: string, event: BusinessEvent): void {
+  registry.get(businessId)?.forEach((handler) => {
+    try { handler(event); }
+    catch (err) { logger.error({ err }, "eventBus: local handler failed"); }
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Dedicated LISTEN client
@@ -78,21 +87,16 @@ async function createListenClient(): Promise<pg.Client> {
 
   client.on("notification", (msg) => {
     if (!msg.payload) return;
-    let parsed: { businessId: string; event: BusinessEvent };
+    let parsed: { businessId: string; event: BusinessEvent; publisherId?: string };
     try {
       parsed = JSON.parse(msg.payload);
     } catch {
       logger.warn({ payload: msg.payload }, "eventBus: malformed notification payload");
       return;
     }
-    const handlers = registry.get(parsed.businessId);
-    handlers?.forEach((h) => {
-      try {
-        h(parsed.event);
-      } catch (err) {
-        logger.error({ err }, "eventBus: handler threw during notification");
-      }
-    });
+    // The writing process already delivered this committed change. Other
+    // processes still receive it through PostgreSQL, without duplicate reads.
+    if (parsed.publisherId !== publisherId) deliverLocally(parsed.businessId, parsed.event);
   });
 
   client.on("error", (err) => {
@@ -192,7 +196,12 @@ export function subscribe(
  */
 export function broadcast(businessId: string, event: BusinessEvent): void {
   const channel = channelFor(businessId);
-  const payload = JSON.stringify({ businessId, event });
+  const payload = JSON.stringify({ businessId, event, publisherId });
+
+  // Never make readers on this process wait for another database round trip,
+  // or lose their update just because the separate LISTEN connection dropped.
+  // Callers broadcast only after the ledger transaction has committed.
+  deliverLocally(businessId, event);
 
   // Use the shared pool for NOTIFY — a regular query, no persistent state needed.
   pool

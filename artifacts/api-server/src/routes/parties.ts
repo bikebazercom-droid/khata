@@ -674,6 +674,14 @@ router.post(
       // secondary owner-alert persistence must not delay balance refreshes.
       broadcast(businessId, { type: "ledger.created", payload: { partyId: party.id, entryId: primaryEntry!.id } });
       broadcast(businessId, { type: "ledger.created", payload: { partyId: transferPartyId, entryId: counterEntry!.id } });
+      res.status(201).json(
+        CreateLedgerEntryResponse.parse({
+          ...primaryEntryFinal,
+          linkedEntryId: role === "staff" ? null : primaryEntryFinal.linkedEntryId,
+          amount: Number(primaryEntryFinal.amount),
+        }),
+      );
+      // The creator must not wait for secondary notification persistence.
       const notifications = role === "staff"
         ? await createOwnerEntryNotificationsBestEffort({
           businessId,
@@ -683,13 +691,6 @@ router.post(
         : [];
       publishOwnerEntryNotifications(notifications);
 
-      res.status(201).json(
-        CreateLedgerEntryResponse.parse({
-          ...primaryEntryFinal,
-          linkedEntryId: role === "staff" ? null : primaryEntryFinal.linkedEntryId,
-          amount: Number(primaryEntryFinal.amount),
-        }),
-      );
       return;
     }
 
@@ -752,6 +753,12 @@ router.post(
     const entry = result.entry;
 
     broadcast(businessId, { type: 'ledger.created', payload: { partyId: party.id, entryId: entry!.id } });
+    res.status(201).json(
+      CreateLedgerEntryResponse.parse({
+        ...entry,
+        amount: Number(entry!.amount),
+      }),
+    );
     const notifications = role === "staff"
       ? await createOwnerEntryNotificationsBestEffort({
         businessId,
@@ -761,12 +768,6 @@ router.post(
       : [];
     publishOwnerEntryNotifications(notifications);
 
-    res.status(201).json(
-      CreateLedgerEntryResponse.parse({
-        ...entry,
-        amount: Number(entry!.amount),
-      }),
-    );
   },
 );
 

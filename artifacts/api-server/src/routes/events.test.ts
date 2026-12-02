@@ -5,6 +5,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { eq, inArray } from "drizzle-orm";
 import { appUsersTable, businessesTable, db, ledgerEntriesTable, partiesTable, workerPartyAssignmentsTable } from "@workspace/db";
 import type { BusinessEvent } from "../lib/eventBus";
+import { createOwnerEntryNotificationsBestEffort } from "../lib/ownerNotifications";
+vi.mock("../lib/ownerNotifications", () => ({
+  createOwnerEntryNotificationsBestEffort: vi.fn().mockResolvedValue([]),
+  publishOwnerEntryNotifications: vi.fn(),
+}));
 const bus = vi.hoisted(() => ({
   handler: null as ((event: BusinessEvent) => void) | null,
   ready: null as (() => void) | null,
@@ -38,7 +43,8 @@ describe("staff live ledger updates", () => {
   const app = express();
   app.use(express.json());
   app.use((req, res, next) => {
-    Object.assign(req, { businessId, userId: staffId, role: "staff", status: "active" });
+    const owner = req.headers["x-test-role"] === "owner";
+    Object.assign(req, { businessId, userId: owner ? "live-test-owner" : staffId, role: owner ? "owner" : "staff", status: "active" });
     const write = res.write.bind(res);
     res.write = ((chunk: unknown) => {
       output.push(String(chunk));
@@ -109,6 +115,62 @@ describe("staff live ledger updates", () => {
       const [party] = await db.select().from(partiesTable).where(eq(partiesTable.id, assignedId));
       expect(Number(party!.currentBalance)).toBe(100);
     } finally { one.abort(); two.abort(); }
+  });
+
+  it("returns a committed staff entry while optional owner notifications are still pending", async () => {
+    let release!: (value: []) => void;
+    vi.mocked(createOwnerEntryNotificationsBestEffort).mockReturnValueOnce(
+      new Promise<[]>((resolve) => { release = resolve; }),
+    );
+    try {
+      const saved = await request(app).post(`/parties/${assignedId}/ledger-entries`)
+        .send({ type: "YOU_GOT", amount: 25, description: "Notification is not a write dependency" })
+        .timeout({ response: 2000 });
+      expect(saved.status).toBe(201);
+    } finally { release([]); }
+  });
+
+  it("refreshes the source and counterparty on adjustment create, edit and delete without leaking the private ledger", async () => {
+    await db.update(appUsersTable).set({ adjustmentPartyIds: [assignedId, privateId] })
+      .where(eq(appUsersTable.id, staffId));
+    const staffStream = new AbortController();
+    const ownerStream = new AbortController();
+    try {
+      await fetch(`${base}/events`, { signal: staffStream.signal }); bus.ready!();
+      await fetch(`${base}/events`, {
+        signal: ownerStream.signal, headers: { "x-test-role": "owner" },
+      }); bus.ready!();
+      const assertEvents = async (type: string) => {
+        await vi.waitFor(() => expect(output.filter(c => c.includes(`event: ${type}`))).toHaveLength(3));
+        const frames = output.filter(c => c.includes(`event: ${type}`));
+        expect(frames.filter(c => c.includes(assignedId))).toHaveLength(2);
+        expect(frames.filter(c => c.includes(privateId))).toHaveLength(1);
+      };
+      output.length = 0;
+      const saved = await request(app).post(`/parties/${assignedId}/ledger-entries`)
+        .send({ type: "YOU_GAVE", amount: 50, isTransfer: true, transferPartyId: privateId });
+      expect(saved.status, saved.text).toBe(201);
+      await assertEvents("ledger.created");
+      const counterBalance = async () => {
+        const response = await request(app).get(`/parties/${privateId}`).set("x-test-role", "owner");
+        expect(response.status).toBe(200);
+        return response.body.currentBalance;
+      };
+      expect(await counterBalance()).toBe(50);
+      output.length = 0;
+      const edited = await request(app).patch(`/parties/${assignedId}/ledger-entries/${saved.body.id}`)
+        .send({ amount: 75 });
+      expect(edited.status, edited.text).toBe(200);
+      await assertEvents("ledger.updated");
+      expect(await counterBalance()).toBe(75);
+      output.length = 0;
+      // Deletion remains owner-only; staff receive the resulting update.
+      const deleted = await request(app).delete(`/parties/${assignedId}/entries/${saved.body.id}`)
+        .set("x-test-role", "owner");
+      expect(deleted.status, deleted.text).toBe(200);
+      await assertEvents("ledger.deleted");
+      expect(await counterBalance()).toBe(0);
+    } finally { staffStream.abort(); ownerStream.abort(); }
   });
 
   it("delivers assigned-party changes, hides private events, and stops after access revocation", async () => {

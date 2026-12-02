@@ -8,24 +8,30 @@ export function createFetchEventStream(url: string, businessId: string | null) {
   let controller: AbortController | undefined;
   let reconnect: ReturnType<typeof setTimeout> | undefined;
   let retryMs = 1000;
+  let generation = 0;
 
-  async function connect() {
-    controller = new AbortController();
+  async function connect(currentGeneration: number) {
+    const requestController = new AbortController();
+    controller = requestController;
     let watchdog: ReturnType<typeof setTimeout> | undefined;
     const touch = () => {
       clearTimeout(watchdog);
-      watchdog = setTimeout(() => controller?.abort(), 45_000);
+      watchdog = setTimeout(() => requestController.abort(), 45_000);
     };
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     try {
       touch();
       const response = await fetch(url, {
-        credentials: 'include', cache: 'no-store', signal: controller.signal,
+        credentials: 'include', cache: 'no-store', signal: requestController.signal,
         headers: {
           Accept: 'text/event-stream',
           ...(businessId ? { 'x-business-id': businessId } : {}),
         },
       });
+      if (closed || currentGeneration !== generation) {
+        await response.body?.cancel();
+        return;
+      }
       if (!response.ok || !response.body ||
           !response.headers.get('content-type')?.includes('text/event-stream')) {
         await response.body?.cancel();
@@ -36,8 +42,9 @@ export function createFetchEventStream(url: string, businessId: string | null) {
       let buffer = '';
       let type = 'message';
       let data: string[] = [];
-      while (!closed) {
+      while (!closed && currentGeneration === generation) {
         const chunk = await reader.read();
+        if (closed || currentGeneration !== generation) break;
         if (chunk.done) break;
         touch();
         buffer += decoder.decode(chunk.value, { stream: true });
@@ -60,18 +67,26 @@ export function createFetchEventStream(url: string, businessId: string | null) {
     } finally {
       clearTimeout(watchdog);
       void reader?.cancel().catch(() => {});
-      if (!closed) {
+      if (!closed && currentGeneration === generation) {
         events.dispatchEvent(new MessageEvent('error'));
-        reconnect = setTimeout(() => { void connect(); }, retryMs);
+        reconnect = setTimeout(start, retryMs);
       }
     }
   }
   // Let the caller register handlers before even a cached response resolves.
-  void Promise.resolve().then(() => { if (!closed) void connect(); });
+  function start() {
+    if (closed) return;
+    generation += 1;
+    clearTimeout(reconnect);
+    controller?.abort();
+    void connect(generation);
+  }
+  void Promise.resolve().then(start);
   return {
     addEventListener(type: string, listener: (event: MessageEvent) => void) {
       events.addEventListener(type, listener as EventListener);
     },
+    reconnect: start,
     close() {
       closed = true;
       clearTimeout(reconnect);

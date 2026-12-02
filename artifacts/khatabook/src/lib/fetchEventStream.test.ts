@@ -67,4 +67,22 @@ describe('authenticated live event transport', () => {
     stream.addEventListener('error', errors);
     await vi.waitFor(() => expect(errors).toHaveBeenCalledOnce());
   });
+
+  it('replaces a silent old stream immediately and ignores its late events', async () => {
+    const old = response();
+    const next = response();
+    const fetchMock = vi.fn().mockResolvedValueOnce(old.value).mockResolvedValueOnce(next.value);
+    vi.stubGlobal('fetch', fetchMock);
+    const stream = open();
+    const entry = vi.fn();
+    stream.addEventListener('ledger.updated', entry);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    stream.reconnect();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[0]![1].signal.aborted).toBe(true);
+    old.writer.enqueue(encoder.encode('event: ledger.updated\ndata: {"partyId":"old"}\n\n'));
+    next.writer.enqueue(encoder.encode('event: ledger.updated\ndata: {"partyId":"current"}\n\n'));
+    await vi.waitFor(() => expect(entry).toHaveBeenCalledOnce());
+    expect(JSON.parse(entry.mock.calls[0]![0].data).partyId).toBe('current');
+  });
 });

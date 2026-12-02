@@ -3,15 +3,16 @@ import { act, cleanup, render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 const streams = vi.hoisted(() => ({ created: [] as Array<{
-  url: string; businessId: string | null; close: ReturnType<typeof vi.fn>;
+  url: string; businessId: string | null; close: ReturnType<typeof vi.fn>; reconnect: ReturnType<typeof vi.fn>;
   handlers: Record<string, (event: MessageEvent) => void>;
 }> }));
 vi.mock('./fetchEventStream', () => ({
   createFetchEventStream: (url: string, businessId: string | null) => {
-    const stream = { url, businessId, close: vi.fn(), handlers: {} as Record<string, (event: MessageEvent) => void> };
+    const stream = { url, businessId, close: vi.fn(), reconnect: vi.fn(), handlers: {} as Record<string, (event: MessageEvent) => void> };
     streams.created.push(stream);
     return {
       close: stream.close,
+      reconnect: stream.reconnect,
       addEventListener: (type: string, handler: (event: MessageEvent) => void) => { stream.handlers[type] = handler; },
     };
   },
@@ -54,5 +55,53 @@ describe('live ledger cache sync', () => {
     expect(online).toHaveBeenCalledWith(true);
     expect(online).not.toHaveBeenCalledWith(false);
     expect(invalidate).toHaveBeenCalledWith();
+  });
+
+  it('reconciles a silently stalled connected stream without reading other books or auth', async () => {
+    vi.useFakeTimers();
+    const client = new QueryClient();
+    const refresh = vi.spyOn(client, 'refetchQueries');
+    render(<QueryClientProvider client={client}><Probe book="book-a" /></QueryClientProvider>);
+    act(() => streams.created[0]!.handlers.connected!(new MessageEvent('connected')));
+    refresh.mockClear();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    const call = refresh.mock.calls.find(([filter]) =>
+      filter?.type === 'active' && typeof filter.predicate === 'function');
+    expect(call).toBeDefined();
+    const predicate = call![0]!.predicate!;
+    const matches = (path: string, book = 'book-a') => predicate(
+      client.getQueryCache().build(client, { queryKey: [path, { activeBusinessId: book }] }),
+    );
+    for (const path of ['/api/parties', '/api/parties/p1', '/api/parties/p1/ledger-entries', '/api/dashboard/summary', '/api/ledger-entries']) {
+      expect(matches(path)).toBe(true);
+      expect(matches(path, '__default_business__')).toBe(true);
+      expect(matches(path, 'book-b')).toBe(false);
+    }
+    expect(matches('/api/auth/me')).toBe(false);
+    expect(matches('/api/settings')).toBe(false);
+    expect(call![1]).toEqual({ cancelRefetch: false });
+  });
+
+  it('renews a suspended WebView stream immediately on return to foreground', () => {
+    const client = new QueryClient();
+    render(<QueryClientProvider client={client}><Probe book="book-a" /></QueryClientProvider>);
+    act(() => window.dispatchEvent(new Event('pageshow')));
+    expect(streams.created[0]!.reconnect).toHaveBeenCalledOnce();
+  });
+
+  it.each(['ledger.created', 'ledger.updated', 'ledger.deleted'])('refreshes both adjustment ledgers on %s', (type) => {
+    const client = new QueryClient();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    render(<QueryClientProvider client={client}><Probe book="book-a" /></QueryClientProvider>);
+    act(() => {
+      for (const partyId of ['source', 'target']) streams.created[0]!.handlers[type]!(
+        new MessageEvent(type, { data: JSON.stringify({ partyId }) }),
+      );
+    });
+    for (const id of ['source', 'target']) {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: [`/api/parties/${id}/ledger-entries`] });
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: [`/api/parties/${id}`] });
+    }
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['/api/parties'] });
   });
 });
