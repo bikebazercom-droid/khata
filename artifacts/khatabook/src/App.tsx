@@ -12,6 +12,7 @@ import { PrivacyPolicyPage } from '@/pages/privacy-policy';
 import { SupportPage } from '@/pages/support';
 import { fetchMe, phoneLogout } from '@/lib/phoneAuth';
 import { authMeQueryKey, authRouteMeQueryKey } from '@/lib/authQueryKeys';
+import { clearEntriesForScope } from '@/lib/entryOutbox';
 import { authenticatedLandingPath } from '@/lib/auth-route-policy';
 import { hasVerifiedPhoneSession } from '@/lib/verifiedPhoneSession';
 import { useRealtimeSync } from '@/lib/useRealtimeSync';
@@ -361,6 +362,10 @@ function AuthCacheInvalidator() {
     retry: false,
     staleTime: 0,
     refetchOnMount: 'always',
+    // A proxy can lose the permission-change push while retaining a stream.
+    // Revalidate visible sessions as a bounded security recovery path.
+    refetchInterval: (query) => query.state.status === 'success' && query.state.data?.role === 'staff' ? 10_000 : false,
+    refetchIntervalInBackground: false,
   });
   useEffect(() => {
     if (isError && [401, 403].includes((error as Error & { status?: number })?.status ?? 0)) {
@@ -374,7 +379,10 @@ function AuthCacheInvalidator() {
       });
       const cachedIdentity = readOfflineIdentity();
       clearOfflineIdentity();
-      void clearPersistedQueries(cachedIdentity?.userId).catch(() => {});
+      void clearPersistedQueries(cachedIdentity?.userId, cachedIdentity?.role === 'staff' ? cachedIdentity.businessId : undefined).catch(() => {});
+      if (cachedIdentity?.role === 'staff') {
+        void clearEntriesForScope(cachedIdentity.userId, cachedIdentity.businessId).catch(() => {});
+      }
       if (accessRevoked) clearAllPendingUploads();
       localStorage.removeItem('selected_business_id');
       setBusinesses([]);
@@ -384,10 +392,22 @@ function AuthCacheInvalidator() {
     }
     if (isError) return; // A stale successful query is not fresh permission.
     if (!me?.userId || !me.businessId) return;
+    const cachedIdentity = readOfflineIdentity();
+    const movedFromStaff = cachedIdentity?.userId === me.userId &&
+      cachedIdentity.role === 'staff' && cachedIdentity.businessId !== me.businessId;
+    // A newly verified Google session can finish before a revoked-cookie
+    // response is observed. Purge the former staff scope on this path too.
+    if (movedFromStaff) {
+      qc.removeQueries({ predicate: (query) => query.queryKey[0] !== 'auth-me' });
+      void clearPersistedQueries(me.userId, cachedIdentity.businessId).catch(() => {});
+      void clearEntriesForScope(me.userId, cachedIdentity.businessId).catch(() => {});
+      clearAllPendingUploads();
+      setSelectedBusiness(me.businessId);
+    }
     const adjustmentPartyIds = (me as typeof me & { adjustmentPartyIds?: string[] }).adjustmentPartyIds ?? [];
     clearLocalLogoutPending();
     saveOfflineIdentity({ ...me, adjustmentPartyIds });
-    setQueryPersistenceScope(me.userId, selectedBusinessId ?? me.businessId);
+    setQueryPersistenceScope(me.userId, movedFromStaff ? me.businessId : selectedBusinessId ?? me.businessId);
     const previous = previousAuthorization.current;
     if (previous && previous.userId !== me.userId) {
       qc.clear();
@@ -402,7 +422,7 @@ function AuthCacheInvalidator() {
       qc.removeQueries({ predicate: (query) => query.queryKey[0] !== 'auth-me' });
     }
     previousAuthorization.current = { userId: me.userId, role: me.role, adjustmentPartyIds };
-  }, [me, isError, error, qc, setSelectedBusiness]);
+  }, [me, isError, error, qc, setSelectedBusiness, selectedBusinessId]);
 
   useEffect(() => {
     if (!me?.userId || isError) return;
@@ -875,6 +895,9 @@ function StaffAccessRemovedScreen() {
     localStorage.removeItem('selected_business_id');
     queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'auth-me' });
     setLocation('/sign-in');
+    // Drop the retained STAFF_ACCESS_REVOKED error after explicit sign-out,
+    // otherwise AppRouter keeps rendering this screen even on /sign-in.
+    void queryClient.resetQueries({ queryKey: authMeQueryKey(), exact: true });
   };
 
   return (
@@ -888,8 +911,8 @@ function StaffAccessRemovedScreen() {
         </div>
         <h1 className="text-xl font-bold text-slate-900">Staff access removed</h1>
         <p className="mt-3 text-sm leading-6 text-slate-600">
-          You no longer have access to this shop’s books. Contact the owner if you need access again.
-          Sign out before using another account.
+          এই খাতার অ্যাক্সেস সরিয়ে দেওয়া হয়েছে। পুরোনো খাতার হিসাব আর দেখা বা পরিবর্তন করা যাবে না।
+          আবার আপনার ফোন নম্বর বা Google দিয়ে সাইন ইন করলে নিজের আলাদা, খালি খাতা ব্যবহার করতে পারবেন।
         </p>
         <button
           type="button"

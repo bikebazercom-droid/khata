@@ -76,6 +76,16 @@ const draft = (id: string, actorId = 'staff-A', businessId: string | null = 'bus
 });
 
 describe('persistent entry outbox', () => {
+  it('removes only the revoked employer scope while keeping personal and other-user drafts', async () => {
+    const outbox = await import('@/lib/entryOutbox');
+    await outbox.queueEntry(draft('revoked'));
+    await outbox.queueEntry(draft('personal', 'staff-A', 'personal-book'));
+    await outbox.queueEntry(draft('another-user', 'staff-B', 'business-A'));
+    await outbox.clearEntriesForScope('staff-A', 'business-A');
+    expect(await outbox.listEntries('staff-A', 'business-A')).toEqual([]);
+    expect((await outbox.listEntries('staff-A', 'personal-book')).map((entry) => entry.id)).toEqual(['personal']);
+    expect((await outbox.listEntries('staff-B', 'business-A')).map((entry) => entry.id)).toEqual(['another-user']);
+  });
   it('uses storage pulses for queue, rejection, and removal when BroadcastChannel is unavailable', async () => {
     vi.stubGlobal('BroadcastChannel', undefined);
     localStorage.removeItem('banglakhata-entry-outbox-change-pulse');

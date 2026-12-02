@@ -40,6 +40,14 @@ router.get("/events", (req, res): void => {
   // Fan-out handler: serialise each event as an SSE message.
   async function send(event: BusinessEvent): Promise<void> {
     if (res.destroyed || res.writableEnded) return;
+    if (event.type === "access.changed") {
+      // Deliver revocation BEFORE checking the now-removed staff grant. Other
+      // staff must not receive this user's identity or permission metadata.
+      if (role === "staff" && event.payload.userId !== userId) return;
+      res.write("event: access.changed\ndata: {}\n\n");
+      if (role === "staff") res.end();
+      return;
+    }
     if (role === "staff") {
       // Long-lived streams must not retain permissions removed after connect.
       const [activeStaff] = await db.select({ id: appUsersTable.id }).from(appUsersTable).where(and(

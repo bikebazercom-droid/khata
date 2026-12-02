@@ -118,7 +118,10 @@ export async function clearPersistedPartyQueries(actorId: string, businessId: st
   });
 }
 
-export async function clearPersistedQueries(actorId?: string): Promise<void> {
+export async function clearPersistedQueries(actorId?: string, businessId?: string): Promise<void> {
+  // Stop late responses from immediately persisting the revoked scope again.
+  if ((!actorId || activeScope?.actorId === actorId) &&
+      (!businessId || activeScope?.businessId === businessId)) activeScope = null;
   const database = await openDatabase();
   await new Promise<void>((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, 'readwrite');
@@ -127,7 +130,8 @@ export async function clearPersistedQueries(actorId?: string): Promise<void> {
     request.onsuccess = () => {
       const snapshots = request.result as PersistedQuery[];
       for (const snapshot of snapshots) {
-        if (!actorId || snapshot.actorId === actorId) store.delete(snapshot.key);
+        if ((!actorId || snapshot.actorId === actorId) &&
+            (!businessId || snapshot.businessId === businessId)) store.delete(snapshot.key);
       }
     };
     request.onerror = () => reject(request.error ?? new Error('Could not clear offline cache'));
@@ -154,13 +158,16 @@ export function persistCache(queryClient: QueryClient): () => void {
       data: query.state.data,
       updatedAt: query.state.dataUpdatedAt,
     };
-    void openDatabase().then((database) => new Promise<void>((resolve, reject) => {
+    void openDatabase().then((database) => {
+      if (activeScope !== scope) return;
+      return new Promise<void>((resolve, reject) => {
       const transaction = database.transaction(STORE_NAME, 'readwrite');
       transaction.objectStore(STORE_NAME).put(snapshot);
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error ?? new Error('Could not save offline cache'));
       transaction.onabort = () => reject(transaction.error ?? new Error('Offline cache save aborted'));
-    })).catch(() => {
+      });
+    }).catch(() => {
       // The live ledger remains usable if local browser storage is unavailable.
     });
   });

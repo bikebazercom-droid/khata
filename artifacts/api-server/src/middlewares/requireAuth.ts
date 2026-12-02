@@ -13,6 +13,7 @@ import {
   workerPartyAssignmentsTable,
   type AppUser,
 } from "@workspace/db";
+import { createPersonalBookForRemovedStaff } from "../lib/releasedStaff";
 import { clientIp } from "./ipBlock";
 import { deviceDescription, recordFailedLoginAttempt } from "../lib/authTelemetry";
 import { hashDeletedAccountIdentity } from "../lib/deletedAccountIdentity";
@@ -177,7 +178,14 @@ export async function getOrCreateFirebaseUser(
   const email = verifiedEmail.trim().toLowerCase();
   const [byUid] = await db.select().from(appUsersTable)
     .where(eq(appUsersTable.firebaseUid, firebaseUid)).limit(1);
-  if (byUid) return byUid;
+  if (byUid) {
+    if (byUid.role === "staff" && byUid.workerAccessDeletedAt) {
+      // A still-valid provider session may recover a private book, not reclaim
+      // shared permissions from an old session merely because it was invited.
+      return createPersonalBookForRemovedStaff(byUid, { firebaseUid });
+    }
+    return byUid;
+  }
 
   const deletedUid = hashDeletedAccountIdentity("firebase", firebaseUid);
   const [deletedAccount] = await db.select({ id: appUsersTable.id }).from(appUsersTable)
@@ -204,7 +212,8 @@ export async function getOrCreateFirebaseUser(
   const existing = emailMatches[0];
   if (existing) {
     if (existing.workerAccessDeletedAt) {
-      return (await claimWorkerInvite({ email, firebaseUid }, existing)) ?? existing;
+      return (await claimWorkerInvite({ email, firebaseUid }, existing))
+        ?? createPersonalBookForRemovedStaff(existing, { firebaseUid });
     }
     if (existing.status !== "active") return existing;
     if (existing.firebaseUid && existing.firebaseUid !== firebaseUid) {
@@ -247,7 +256,12 @@ export async function getOrCreateSupabaseUser(
   const email = verifiedEmail.trim().toLowerCase();
   const [byUid] = await db.select().from(appUsersTable)
     .where(eq(appUsersTable.supabaseUid, supabaseUid)).limit(1);
-  if (byUid) return byUid;
+  if (byUid) {
+    if (byUid.role === "staff" && byUid.workerAccessDeletedAt) {
+      return createPersonalBookForRemovedStaff(byUid, { supabaseUid });
+    }
+    return byUid;
+  }
 
   const deletedUid = hashDeletedAccountIdentity("supabase", supabaseUid);
   const [deletedAccount] = await db.select({ id: appUsersTable.id }).from(appUsersTable)
@@ -274,7 +288,8 @@ export async function getOrCreateSupabaseUser(
   const existing = emailMatches[0];
   if (existing) {
     if (existing.workerAccessDeletedAt) {
-      return (await claimWorkerInvite({ email, supabaseUid }, existing)) ?? existing;
+      return (await claimWorkerInvite({ email, supabaseUid }, existing))
+        ?? createPersonalBookForRemovedStaff(existing, { supabaseUid });
     }
     if (existing.status !== "active") return existing;
     if (existing.supabaseUid && existing.supabaseUid !== supabaseUid) {
@@ -326,7 +341,8 @@ export async function getOrCreatePhoneUser(
     .where(eq(appUsersTable.phone, phone));
   if (existing) {
     if (existing.workerAccessDeletedAt) {
-      return (await claimWorkerInvite({ phone }, existing)) ?? existing;
+      return (await claimWorkerInvite({ phone }, existing))
+        ?? createPersonalBookForRemovedStaff(existing);
     }
     await linkUserBusiness(existing.id, existing.businessId);
     return existing;

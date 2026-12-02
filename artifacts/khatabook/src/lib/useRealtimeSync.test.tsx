@@ -28,6 +28,20 @@ afterEach(() => {
   vi.useRealTimers(); vi.unstubAllGlobals();
 });
 describe('live ledger cache sync', () => {
+  it('revalidates access and resets open private ledgers when a grant changes', () => {
+    const client = new QueryClient();
+    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const reset = vi.spyOn(client, 'resetQueries');
+    render(<QueryClientProvider client={client}><Probe book="book-a" /></QueryClientProvider>);
+    act(() => streams.created[0]!.handlers['access.changed']!(new MessageEvent('access.changed', { data: '{}' })));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['auth-me'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['owner-workers'] });
+    const predicate = reset.mock.calls[0]![0]!.predicate!;
+    const matches = (path: string) => predicate(client.getQueryCache().build(client, { queryKey: [path] }));
+    expect(matches('/api/parties/customer/ledger-entries')).toBe(true);
+    expect(matches('/api/parties/customer')).toBe(true);
+    expect(matches('/api/settings')).toBe(false);
+  });
   it('refreshes party list and ledger details together and reconnects to the selected book', () => {
     const client = new QueryClient();
     const invalidate = vi.spyOn(client, 'invalidateQueries');

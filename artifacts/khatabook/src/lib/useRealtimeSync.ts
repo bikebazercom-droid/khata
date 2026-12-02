@@ -97,6 +97,19 @@ export function useRealtimeSync(
     let connected = false;
     let disposed = false;
     let fallbackRunning = false;
+    es.addEventListener('access.changed', () => {
+      // Re-check authoritative identity; AuthCacheInvalidator removes revoked
+      // book data. Permission changes also affect the owner's access directory.
+      void qc.invalidateQueries({ queryKey: ['auth-me'] });
+      void qc.invalidateQueries({ queryKey: ['owner-workers'] });
+      void qc.invalidateQueries({ queryKey: getListPartiesQueryKey() });
+      void qc.invalidateQueries({ queryKey: getGetDashboardSummaryQueryKey() });
+      void qc.invalidateQueries({ queryKey: getListGlobalLedgerEntriesQueryKey() });
+      void qc.resetQueries({ predicate: (query) => {
+        const path = query.queryKey[0];
+        return typeof path === 'string' && /^\/api\/parties\/[^/]+/.test(path);
+      } });
+    });
 
     // ── Offline grace timer ───────────────────────────────────────────────
     let offlineTimer: ReturnType<typeof setTimeout> | null = null;

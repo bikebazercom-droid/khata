@@ -173,6 +173,24 @@ describe("staff live ledger updates", () => {
     } finally { staffStream.abort(); ownerStream.abort(); }
   });
 
+  it("notifies only the affected staff of removal before ending their revoked stream", async () => {
+    output.length = 0;
+    const controller = new AbortController();
+    try {
+      await fetch(`${base}/events`, { signal: controller.signal });
+      bus.ready!();
+      bus.handler!({ type: "access.changed", payload: { userId: "another-staff", confidential: "not-for-this-session" } });
+      expect(output.join("")).not.toContain("event: access.changed");
+      await db.update(appUsersTable).set({ workerAccessDeletedAt: new Date() }).where(eq(appUsersTable.id, staffId));
+      bus.handler!({ type: "access.changed", payload: { userId: staffId } });
+      expect(output.join("")).toContain("event: access.changed\ndata: {}");
+      expect(output.join("")).not.toContain(staffId);
+    } finally {
+      controller.abort();
+      await db.update(appUsersTable).set({ workerAccessDeletedAt: null }).where(eq(appUsersTable.id, staffId));
+    }
+  });
+
   it("delivers assigned-party changes, hides private events, and stops after access revocation", async () => {
     output.length = 0;
     bus.unsubscribe.mockClear();

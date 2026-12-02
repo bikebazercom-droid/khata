@@ -1,11 +1,13 @@
 import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
   appUsersTable, appUserLoginSessionsTable, businessesTable, db, ledgerEntriesTable, partiesTable, workerInvitesTable,
   workerPartyAssignmentsTable,
+  userBusinessesTable,
 } from "@workspace/db";
 import { type AuthenticatedRequest } from "../middlewares/requireAuth";
 import { ensureSmsReady } from "../services/sms";
+import { broadcast } from "../lib/eventBus";
 
 const router: IRouter = Router();
 
@@ -97,8 +99,7 @@ router.get("/owner/activity", async (req, res): Promise<void> => {
     .innerJoin(appUsersTable, eq(ledgerEntriesTable.createdByUserId, appUsersTable.id))
     .where(and(
       eq(partiesTable.businessId, businessId),
-      eq(appUsersTable.businessId, businessId),
-      eq(appUsersTable.role, "staff"),
+      or(eq(appUsersTable.role, "staff"), ne(appUsersTable.businessId, businessId)),
       eq(ledgerEntriesTable.isTransfer, false),
     ))
     .orderBy(desc(ledgerEntriesTable.createdAt), desc(ledgerEntriesTable.id))
@@ -307,6 +308,9 @@ router.patch("/owner/workers/:id", async (req, res): Promise<void> => {
   return { status: 200, body: { id: worker.id, status: hasStatus ? body.status : worker.status, partyIds: effectiveIds, adjustmentPartyIds: adjustmentIds } };
   });
   res.status(result.status).json(result.body);
+  if (result.status === 200) {
+    broadcast(businessId, { type: "access.changed", payload: { userId: result.body.id } });
+  }
 });
 
 router.delete("/owner/workers/:id", async (req, res): Promise<void> => {
@@ -320,7 +324,7 @@ router.delete("/owner/workers/:id", async (req, res): Promise<void> => {
     if (invite && invite.status !== "claimed") {
       await tx.update(workerInvitesTable).set({ status: "revoked", partyIds: [], adjustmentPartyIds: [] })
         .where(eq(workerInvitesTable.id, invite.id));
-      return true;
+      return { userId: null };
     }
     const workerId = invite?.claimedUserId ?? req.params.id;
     const [worker] = await tx.select().from(appUsersTable).where(and(
@@ -331,6 +335,11 @@ router.delete("/owner/workers/:id", async (req, res): Promise<void> => {
       adjustmentPartyIds: [], phoneSessionVersion: sql`${appUsersTable.phoneSessionVersion} + 1`,
     }).where(eq(appUsersTable.id, worker.id));
     await tx.delete(workerPartyAssignmentsTable).where(eq(workerPartyAssignmentsTable.userId, worker.id));
+    await tx.delete(userBusinessesTable).where(and(
+      eq(userBusinessesTable.userId, worker.id), eq(userBusinessesTable.businessId, businessId),
+    ));
+    await tx.update(workerInvitesTable).set({ status: "revoked", partyIds: [], adjustmentPartyIds: [] })
+      .where(and(eq(workerInvitesTable.businessId, businessId), eq(workerInvitesTable.claimedUserId, worker.id)));
     await tx.update(appUserLoginSessionsTable).set({ revokedAt: new Date() })
       .where(eq(appUserLoginSessionsTable.userId, worker.id));
     // Persistent cutoff also covers Firebase sessions never seen by this API.
@@ -345,12 +354,16 @@ router.delete("/owner/workers/:id", async (req, res): Promise<void> => {
     if (worker.verifiedEmail || worker.phone) {
       await tx.update(workerInvitesTable).set({ status: "revoked", partyIds: [], adjustmentPartyIds: [] }).where(and(
         eq(workerInvitesTable.businessId, businessId), eq(workerInvitesTable.status, "pending"),
-        worker.verifiedEmail ? eq(workerInvitesTable.email, worker.verifiedEmail) : eq(workerInvitesTable.phone, worker.phone!),
+        or(
+          ...(worker.verifiedEmail ? [eq(workerInvitesTable.email, worker.verifiedEmail)] : []),
+          ...(worker.phone ? [eq(workerInvitesTable.phone, worker.phone)] : []),
+        ),
       ));
     }
-    return true;
+    return { userId: worker.id };
   });
   if (!deleted) { res.status(404).json({ error: "Worker not found" }); return; }
+  broadcast(businessId, { type: "access.changed", payload: { userId: deleted.userId } });
   res.status(204).end();
 });
 

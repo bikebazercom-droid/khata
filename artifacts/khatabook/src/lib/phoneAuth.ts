@@ -48,6 +48,7 @@ export async function fetchMe(signal?: AbortSignal): Promise<MeResponse> {
     nativeAuthBootstrapPromise ??= injectedBootstrap;
     const result = await nativeAuthBootstrapPromise;
     if (result.ok && result.data) {
+      nativeAuthRejectedNotified = false;
       if (typeof window !== 'undefined') delete window.__BKH_NATIVE_AUTH_BOOTSTRAP__;
       nativeAuthBootstrapPromise = null;
       if (!nativeAuthReadyNotified) {
@@ -80,12 +81,13 @@ export async function fetchMe(signal?: AbortSignal): Promise<MeResponse> {
     const error = new Error(res.status === 401 || res.status === 403 ? "Session expired or access denied" : "Authentication server unavailable") as Error & { status: number; code?: string };
     error.status = res.status;
     if (typeof body?.code === 'string') error.code = body.code;
-    if (error.code === 'STAFF_ACCESS_REVOKED' && !nativeAuthRejectedNotified) {
+    if ((res.status === 401 || res.status === 403) && !nativeAuthRejectedNotified) {
       nativeAuthRejectedNotified = true;
       postNativeAuthMessage(NATIVE_AUTH_REJECTED_MESSAGE);
     }
     throw error;
   }
+  nativeAuthRejectedNotified = false;
   return res.json() as Promise<MeResponse>;
 }
 

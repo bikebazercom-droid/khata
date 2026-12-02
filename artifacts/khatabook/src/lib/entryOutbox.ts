@@ -172,6 +172,25 @@ export async function listEntries(actorId: string, businessId: string | null): P
   return all.filter((entry) => entry.actorId === actorId && entry.businessId === businessId);
 }
 
+/** A removed staff grant must not leave that employer's drafts on the device. */
+export async function clearEntriesForScope(actorId: string, businessId: string | null): Promise<void> {
+  const database = await db();
+  await new Promise<void>((resolve, reject) => {
+    const tx = database.transaction(STORE, 'readwrite');
+    const store = tx.objectStore(STORE);
+    const request = store.getAll();
+    request.onsuccess = () => {
+      for (const entry of request.result as QueuedEntry[]) {
+        if (entry.actorId === actorId && entry.businessId === businessId) store.delete(entry.id);
+      }
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('Could not clear removed access drafts'));
+    tx.onabort = () => reject(tx.error ?? new Error('Removed access cleanup aborted'));
+  });
+  changed();
+}
+
 const REJECTION_FALLBACK = 'অনুমতি নেই বা তথ্য আর উপলভ্য নেই। খসড়াটি সংরক্ষিত আছে।';
 
 function isRecord(value: unknown): value is Record<string, unknown> {

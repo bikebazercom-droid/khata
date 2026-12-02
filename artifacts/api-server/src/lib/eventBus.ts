@@ -17,6 +17,7 @@ import { pool } from "@workspace/db";
 import { logger } from "./logger";
 
 export type EventType =
+  | "access.changed"
   | "sync.required"
   | "party.created"
   | "party.updated"
