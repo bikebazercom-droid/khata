@@ -3,7 +3,7 @@ import { useLocation } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import { useBusinessContext } from '@/lib/businessContext';
 import { businessScopedQueryKey } from '@/lib/businessQueryKey';
-import { sortPartiesByRecentActivity } from '@/lib/party-activity';
+import { formatRelativeEntryTime, sortPartiesByRecentActivity } from '@/lib/party-activity';
 import { filterPartiesBySearch } from '@/lib/party-search';
 import {
   useListParties,
@@ -75,7 +75,8 @@ export function HomeView() {
     navigate(`/party/${partyId}`);
   }, [navigate, selectedBusinessId, setSelectedBusiness]);
 
-  const { t, formatCurrency } = useLanguage();
+  const { t, lang, formatCurrency } = useLanguage();
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   // ── Advanced filter / sort sheet ────────────────────────────────────────
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
@@ -316,6 +317,35 @@ export function HomeView() {
       default: return sortPartiesByRecentActivity(result);
     }
   }, [rawParties, appliedFilter, appliedSort]);
+
+  useEffect(() => {
+    const refreshNow = () => setNowMs(Date.now());
+    refreshNow();
+
+    const currentMs = Date.now();
+    let hasSubMinute = false;
+    let hasSubDay = false;
+    for (const party of parties) {
+      if (!party.lastTransactionAt) continue;
+      const diffMs = Math.max(0, currentMs - new Date(party.lastTransactionAt).getTime());
+      if (diffMs < 60_000) {
+        hasSubMinute = true;
+        break;
+      }
+      if (diffMs < 86_400_000) hasSubDay = true;
+    }
+
+    const intervalMs = hasSubMinute ? 1_000 : hasSubDay ? 30_000 : 60_000;
+    const timer = window.setInterval(refreshNow, intervalMs);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refreshNow();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [parties]);
 
   const roleSummary = useMemo(() => {
     let youWillGet = 0;
@@ -851,7 +881,7 @@ export function HomeView() {
                   {party.name.charAt(0).toUpperCase()}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="mb-1 min-w-0">
+                  <div className="mb-0.5 min-w-0">
                     <LongPressPartyName
                       name={party.name}
                       canRename={userRole === 'owner'}
@@ -859,7 +889,20 @@ export function HomeView() {
                       onLongPress={() => openPartyRename(party)}
                     />
                   </div>
-                  <p className="text-xs font-medium text-slate-500 truncate">{party.phone}</p>
+                  {(() => {
+                    const lastEntryAgo = formatRelativeEntryTime(party.lastTransactionAt, nowMs, lang);
+                    if (lastEntryAgo) {
+                      return (
+                        <p className="text-xs font-medium text-slate-400 truncate">
+                          {lastEntryAgo}
+                        </p>
+                      );
+                    }
+                    if (party.phone) {
+                      return <p className="text-xs font-medium text-slate-500 truncate">{party.phone}</p>;
+                    }
+                    return null;
+                  })()}
                 </div>
                 <div className="shrink-0 flex items-center gap-1.5 max-w-[46%]">
                   <button

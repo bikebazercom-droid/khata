@@ -1204,15 +1204,22 @@ router.delete(
         const primarySigned = toSignedBalance(currentParty);
         const primaryDelta = currentEntry.type === "YOU_GAVE" ? Number(currentEntry.amount) : -Number(currentEntry.amount);
         const primaryBalance = fromSignedBalance(primarySigned - primaryDelta);
-        await tx
-          .update(partiesTable)
-          .set(primaryBalance)
-          .where(eq(partiesTable.id, partyId));
-
         // Delete primary entry.
         await tx
           .delete(ledgerEntriesTable)
           .where(eq(ledgerEntriesTable.id, entryId));
+
+        const [latestPrimary] = await tx
+          .select({ createdAt: ledgerEntriesTable.createdAt })
+          .from(ledgerEntriesTable)
+          .where(eq(ledgerEntriesTable.partyId, partyId))
+          .orderBy(desc(ledgerEntriesTable.createdAt))
+          .limit(1);
+
+        await tx
+          .update(partiesTable)
+          .set({ ...primaryBalance, lastTransactionAt: latestPrimary?.createdAt ?? null })
+          .where(eq(partiesTable.id, partyId));
 
         // Reverse linked party's balance and delete its entry (if it exists).
         if (currentCounter && currentLinkedParty) {
@@ -1222,15 +1229,23 @@ router.delete(
               ? Number(currentCounter.amount)
               : -Number(currentCounter.amount);
           const linkedBalance = fromSignedBalance(linkedSigned - linkedDelta);
-          await tx
-            .update(partiesTable)
-            .set(linkedBalance)
-            .where(eq(partiesTable.id, linkedPartyId!));
 
           await tx
             .delete(ledgerEntriesTable)
             .where(eq(ledgerEntriesTable.id, linkedEntryId));
           deletedEntryIds.push(linkedEntryId);
+
+          const [latestLinked] = await tx
+            .select({ createdAt: ledgerEntriesTable.createdAt })
+            .from(ledgerEntriesTable)
+            .where(eq(ledgerEntriesTable.partyId, linkedPartyId!))
+            .orderBy(desc(ledgerEntriesTable.createdAt))
+            .limit(1);
+
+          await tx
+            .update(partiesTable)
+            .set({ ...linkedBalance, lastTransactionAt: latestLinked?.createdAt ?? null })
+            .where(eq(partiesTable.id, linkedPartyId!));
         }
         await redactDeletedEntryReceipts(tx, businessId, deletedEntryIds);
       });
@@ -1281,9 +1296,16 @@ router.delete(
         .where(eq(ledgerEntriesTable.id, entryId));
       await redactDeletedEntryReceipts(tx, businessId, [entryId]);
 
+      const [latestEntry] = await tx
+        .select({ createdAt: ledgerEntriesTable.createdAt })
+        .from(ledgerEntriesTable)
+        .where(eq(ledgerEntriesTable.partyId, partyId))
+        .orderBy(desc(ledgerEntriesTable.createdAt))
+        .limit(1);
+
       await tx
         .update(partiesTable)
-        .set({ currentBalance, balanceType })
+        .set({ currentBalance, balanceType, lastTransactionAt: latestEntry?.createdAt ?? null })
         .where(eq(partiesTable.id, partyId));
     });
 
