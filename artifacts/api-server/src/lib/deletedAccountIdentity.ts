@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 
 export function hashDeletedAccountIdentity(
-  kind: "email" | "phone" | "firebase" | "supabase",
+  kind: "email" | "phone" | "firebase" | "google" | "supabase",
   identifier: string,
 ): string {
   const secret = process.env.SESSION_SECRET;

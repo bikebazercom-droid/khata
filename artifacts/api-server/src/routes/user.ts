@@ -121,6 +121,7 @@ router.delete(
           verifiedEmail: appUsersTable.verifiedEmail,
           phone: appUsersTable.phone,
           firebaseUid: appUsersTable.firebaseUid,
+          googleSub: appUsersTable.googleSub,
           supabaseUid: appUsersTable.supabaseUid,
           businessId: appUsersTable.businessId,
         })
@@ -149,6 +150,9 @@ router.delete(
         : null;
       const deletedFirebaseUid = account.firebaseUid
         ? hashDeletedAccountIdentity("firebase", account.firebaseUid)
+        : null;
+      const deletedGoogleSub = account.googleSub
+        ? hashDeletedAccountIdentity("google", account.googleSub)
         : null;
       const deletedSupabaseUid = account.supabaseUid
         ? hashDeletedAccountIdentity("supabase", account.supabaseUid)
@@ -239,6 +243,7 @@ router.delete(
             businessId: SEED_BUSINESS_ID,
             phone: deletedPhone,
             firebaseUid: deletedFirebaseUid,
+            googleSub: deletedGoogleSub,
             supabaseUid: deletedSupabaseUid,
             verifiedEmail: deletedEmail,
             displayName: null,

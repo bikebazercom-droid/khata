@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { sendOtp, verifyOtp, fetchMe, type OtpDeliveryMethod } from '@/lib/phoneAuth';
 import { authMeQueryKey } from '@/lib/authQueryKeys';
 import { useLocation } from 'wouter';
@@ -6,12 +6,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { PageMeta } from '@/components/layout/page-meta';
 import { SiteFooter } from '@/components/layout/site-footer';
 import {
-  beginGoogleSignIn,
   exchangeFirebaseIdToken,
   exchangeGoogleIdTokenForFirebaseIdToken,
-  finishGoogleRedirect,
-  isFirebaseConfigured,
 } from '@/lib/firebaseClient';
+import { exchangeGoogleCredential } from '@/lib/googleSignIn';
+import { loadGoogleIdentityServices } from '@/lib/googleIdentityServices';
 import {
   NATIVE_GOOGLE_AUTH_ERROR_EVENT,
   NATIVE_GOOGLE_ID_TOKEN_EVENT,
@@ -92,33 +91,87 @@ function GoogleSignIn() {
   const queryClient = useQueryClient();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const webGoogleUnavailable = !isInsideNativeWebView() && !isFirebaseConfigured();
+  const googleButtonRef = useRef<HTMLDivElement>(null);
+  const cancelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const nativeWebView = isInsideNativeWebView();
+  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ?? '';
+  const webGoogleUnavailable = !nativeWebView && !googleClientId;
 
-  const completeFirebaseSignIn = useCallback(async (firebaseIdToken: string) => {
+  const completeNativeFirebaseSignIn = useCallback(async (firebaseIdToken: string) => {
     await exchangeFirebaseIdToken(firebaseIdToken);
     const me = await fetchMe();
     queryClient.setQueryData(authMeQueryKey(), me);
     setLocation(me.role === 'owner' ? '/dashboard' : '/');
   }, [queryClient, setLocation]);
 
+  const completeGoogleSignIn = useCallback(async (credential: string) => {
+    if (cancelTimerRef.current) clearTimeout(cancelTimerRef.current);
+    cancelTimerRef.current = null;
+    if (!credential) {
+      setLoading(false);
+      setError('Google did not return a sign-in credential. Please try again.');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      await exchangeGoogleCredential(credential);
+      const me = await fetchMe();
+      queryClient.setQueryData(authMeQueryKey(), me);
+      setLocation(me.role === 'owner' ? '/dashboard' : '/');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Google sign-in failed. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }, [queryClient, setLocation]);
+
   useEffect(() => {
-    if (isInsideNativeWebView() || !isFirebaseConfigured()) return;
+    if (nativeWebView || !googleClientId || !googleButtonRef.current) return;
     let active = true;
-    void finishGoogleRedirect()
-      .then(async (credential) => {
-        if (!credential || !active) return;
-        setLoading(true);
-        const firebaseIdToken = await credential.user.getIdToken();
-        await completeFirebaseSignIn(firebaseIdToken);
+    const buttonHost = googleButtonRef.current;
+    void loadGoogleIdentityServices()
+      .then(() => {
+        if (!active || !buttonHost || !window.google?.accounts?.id) return;
+        window.google.accounts.id.initialize({
+          client_id: googleClientId,
+          auto_select: false,
+          callback: (response) => {
+            if (active) void completeGoogleSignIn(response.credential ?? '');
+          },
+        });
+        window.google.accounts.id.renderButton(buttonHost, {
+          theme: 'outline',
+          size: 'large',
+          type: 'standard',
+          text: 'continue_with',
+          shape: 'rectangular',
+          logo_alignment: 'left',
+          width: Math.round(Math.min(380, buttonHost.clientWidth || 360)),
+          click_listener: () => {
+            if (!active) return;
+            setError('');
+            setLoading(true);
+            if (cancelTimerRef.current) clearTimeout(cancelTimerRef.current);
+            cancelTimerRef.current = setTimeout(() => {
+              if (!active) return;
+              setLoading(false);
+              setError('Google sign-in was cancelled or timed out. You can try again.');
+            }, 60_000);
+          },
+        });
       })
-      .catch((err: unknown) => {
-        if (active && err instanceof Error) {
-          setError(err.message);
-        }
+      .catch(() => {
+        if (active) setError('Google sign-in could not be loaded. Check your connection and try again.');
       })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [completeFirebaseSignIn]);
+    return () => {
+      active = false;
+      if (cancelTimerRef.current) clearTimeout(cancelTimerRef.current);
+      cancelTimerRef.current = null;
+      window.google?.accounts.id.cancel();
+      buttonHost?.replaceChildren();
+    };
+  }, [completeGoogleSignIn, googleClientId, nativeWebView]);
 
   useEffect(() => {
     let active = true;
@@ -128,7 +181,7 @@ function GoogleSignIn() {
       setError('');
       setLoading(true);
       void exchangeGoogleIdTokenForFirebaseIdToken(idToken)
-        .then((firebaseIdToken) => completeFirebaseSignIn(firebaseIdToken))
+        .then((firebaseIdToken) => completeNativeFirebaseSignIn(firebaseIdToken))
         .catch((err: unknown) => {
           if (active) setError(err instanceof Error ? err.message : 'Google sign-in failed.');
         })
@@ -148,31 +201,14 @@ function GoogleSignIn() {
       window.removeEventListener(NATIVE_GOOGLE_ID_TOKEN_EVENT, handleNativeGoogleToken);
       window.removeEventListener(NATIVE_GOOGLE_AUTH_ERROR_EVENT, handleNativeGoogleError);
     };
-  }, [completeFirebaseSignIn]);
+  }, [completeNativeFirebaseSignIn]);
 
-  async function handleGoogleSignIn() {
+  function handleNativeGoogleSignIn() {
     setError('');
-    if (isInsideNativeWebView()) {
-      setLoading(true);
-      if (!postNativeGoogleSignInRequest()) {
-        setLoading(false);
-        setError('এই অ্যাপে Google sign-in চালু করা যায়নি।');
-      }
-      return;
-    }
     setLoading(true);
-    try {
-      const credential = await beginGoogleSignIn();
-      if (credential) {
-        await completeFirebaseSignIn(await credential.user.getIdToken());
-      }
-    } catch (err) {
-      const code = (err as { code?: string })?.code;
-      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
-        setError(err instanceof Error ? err.message : 'Google sign-in failed.');
-      }
-    } finally {
+    if (!postNativeGoogleSignInRequest()) {
       setLoading(false);
+      setError('এই অ্যাপে Google sign-in চালু করা যায়নি।');
     }
   }
 
@@ -182,19 +218,30 @@ function GoogleSignIn() {
       <p className="mb-6 mt-1 text-center text-sm text-slate-500">Sign in to your ledger account</p>
       {webGoogleUnavailable && (
         <p role="status" className="mb-4 text-center text-sm text-amber-800">
-          Google sign-in সাময়িকভাবে চালু নেই। Phone Number দিয়ে লগইন করুন।
+          Google sign-in is not configured. Phone Number sign-in is still available.
         </p>
       )}
       {error && <p role="alert" className="mb-4 text-sm text-red-600">{error}</p>}
-      <button
-        type="button"
-        onClick={() => void handleGoogleSignIn()}
-        disabled={loading || webGoogleUnavailable}
-        className="flex w-full items-center justify-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
-      >
-        <span aria-hidden="true" className="text-base font-bold text-[#4285f4]">G</span>
-        {loading ? 'Signing in…' : 'Sign in with Google'}
-      </button>
+      {nativeWebView ? (
+        <button
+          type="button"
+          onClick={handleNativeGoogleSignIn}
+          disabled={loading}
+          className="flex w-full items-center justify-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
+        >
+          <span aria-hidden="true" className="text-base font-bold text-[#4285f4]">G</span>
+          {loading ? 'Signing in…' : 'Sign in with Google'}
+        </button>
+      ) : googleClientId ? (
+        <div className={loading ? 'pointer-events-none opacity-60' : ''} aria-busy={loading}>
+          <div ref={googleButtonRef} className="flex min-h-11 justify-center" />
+          {loading && <p role="status" className="mt-2 text-center text-sm text-slate-500">Signing in with Google…</p>}
+        </div>
+      ) : (
+        <button type="button" disabled className="w-full rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-500">
+          Sign in with Google
+        </button>
+      )}
     </div>
   );
 }

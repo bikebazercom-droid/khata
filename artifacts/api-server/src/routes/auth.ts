@@ -23,15 +23,18 @@ import {
   workerPartyAssignmentsTable,
   partiesTable,
 } from "@workspace/db";
-import { ExchangeSupabaseSessionBody, SendPhoneOtpBody } from "@workspace/api-zod";
+import { ExchangeSupabaseSessionBody, GoogleSignInBody, SendPhoneOtpBody } from "@workspace/api-zod";
 import {
   clearFirebaseSession,
+  clearGoogleSession,
   clearSupabaseSession,
   getOrCreatePhoneUser,
   getOrCreateFirebaseUser,
+  getOrCreateGoogleUser,
   getOrCreateSupabaseUser,
   issuePhoneSession,
   issueFirebaseSession,
+  issueGoogleSession,
   issueSupabaseSession,
   clearPhoneSession,
   isNativeWebViewSessionExchange,
@@ -45,6 +48,7 @@ import { deviceDescription, recordFailedLoginAttempt } from "../lib/authTelemetr
 import { normalizeBdPhone } from "../lib/bdPhone";
 import { normalizeOtpCode, OTP_VALIDITY_MS } from "../lib/otp";
 import { verifyFirebaseIdToken } from "../lib/firebaseAuth";
+import { verifyGoogleIdToken } from "../lib/googleAuth";
 import { PostgresRateLimitStore } from "../lib/postgresRateLimitStore";
 import { isDuplicateKeyError } from "../lib/mysqlHelpers";
 import {
@@ -109,6 +113,92 @@ router.post("/auth/firebase/session", rateLimit({
     const message = error instanceof Error ? error.message : "";
     if (message.includes("matches multiple accounts") || message.includes("already linked")) {
       res.status(409).json({ error: message });
+      return;
+    }
+    throw error;
+  }
+});
+
+router.post("/auth/google", rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+}), async (req: Request, res: Response): Promise<void> => {
+  const parsed = GoogleSignInBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "A valid Google credential is required" });
+    return;
+  }
+
+  const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+  if (!clientId) {
+    res.status(503).json({ error: "Google sign-in is not configured on the server" });
+    return;
+  }
+
+  let identity;
+  try {
+    identity = await verifyGoogleIdToken(parsed.data.credential, clientId);
+  } catch {
+    req.log?.warn("Google ID token verification failed");
+    res.status(401).json({ error: "Google sign-in could not verify this account. Please try again." });
+    return;
+  }
+  if (!identity) {
+    res.status(401).json({ error: "Google account is unverified or the sign-in token is invalid." });
+    return;
+  }
+
+  try {
+    const user = await getOrCreateGoogleUser(identity.sub, identity.email, identity.displayName);
+    if (user.workerAccessDeletedAt || user.status !== "active") {
+      res.status(403).json({ error: "Account suspended or access removed" });
+      return;
+    }
+
+    const [business] = await db.select({ name: businessesTable.name })
+      .from(businessesTable).where(eq(businessesTable.id, user.businessId)).limit(1);
+    await db.transaction(async (tx) => {
+      await tx.update(appUsersTable).set({ lastLogin: new Date() })
+        .where(eq(appUsersTable.id, user.id));
+      await tx.insert(userLoginEventsTable).values({
+        userId: user.id,
+        ip: clientIp(req),
+        device: deviceDescription(req),
+        authMethod: "google",
+        source: req.get("x-client-platform") === "mobile" ? "mobile" : "web",
+      });
+    });
+    issueGoogleSession(res, {
+      userId: user.id,
+      businessId: user.businessId,
+      googleSub: identity.sub,
+      sessionVersion: user.phoneSessionVersion,
+    });
+    res.json({
+      success: true,
+      user: {
+        userId: user.id,
+        email: user.verifiedEmail,
+        displayName: user.displayName,
+        role: user.role,
+        businessId: user.businessId,
+        businessName: business?.name ?? "",
+      },
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("matches multiple accounts") || message.includes("already linked")) {
+      res.status(409).json({ error: message });
+      return;
+    }
+    if (message.includes("deleted and cannot be restored")) {
+      res.status(403).json({ error: message });
+      return;
+    }
+    if (isDuplicateKeyError(error)) {
+      res.status(409).json({ error: "This Google account is already linked to another user." });
       return;
     }
     throw error;
@@ -834,7 +924,7 @@ router.post("/auth/logout-event", requireAuth, async (req: Request, res: Respons
   const auth = req as AuthenticatedRequest;
   await db.transaction(async (tx) => {
     await tx.delete(userPresenceTable).where(eq(userPresenceTable.userId, auth.userId));
-    if (auth.authMethod === "firebase" || auth.authMethod === "supabase") {
+    if (auth.authMethod === "firebase" || auth.authMethod === "google" || auth.authMethod === "supabase") {
       const [current] = await tx.select({ phoneSessionVersion: appUsersTable.phoneSessionVersion })
         .from(appUsersTable).where(eq(appUsersTable.id, auth.userId)).limit(1);
       if (current) {
@@ -849,6 +939,7 @@ router.post("/auth/logout-event", requireAuth, async (req: Request, res: Respons
     ));
   });
   if (auth.authMethod === "firebase") clearFirebaseSession(res);
+  if (auth.authMethod === "google") clearGoogleSession(res);
   if (auth.authMethod === "supabase") clearSupabaseSession(res);
   if (auth.authMethod === "phone") clearPhoneSession(res);
   res.status(204).end();
@@ -859,7 +950,10 @@ router.post("/auth/logout-event", requireAuth, async (req: Request, res: Respons
 router.post("/auth/presence", requireAuth, async (req: Request, res: Response): Promise<void> => {
   const auth = req as AuthenticatedRequest;
   if (auth.authMethod === "dev") { res.status(204).end(); return; }
-  const sessionId = auth.authMethod === "firebase"
+  const sessionId = auth.authMethod === "google"
+    ? `google:${(await db.select({ sub: appUsersTable.googleSub })
+      .from(appUsersTable).where(eq(appUsersTable.id, auth.userId)).limit(1))[0]?.sub}`
+    : auth.authMethod === "firebase"
     ? `firebase:${(await db.select({ uid: appUsersTable.firebaseUid })
       .from(appUsersTable).where(eq(appUsersTable.id, auth.userId)).limit(1))[0]?.uid}`
     : auth.authMethod === "supabase"
@@ -897,6 +991,7 @@ router.get(
     const [user] = await db.select({
       ids: appUsersTable.adjustmentPartyIds,
       phone: appUsersTable.phone,
+      email: appUsersTable.verifiedEmail,
       phoneSessionVersion: appUsersTable.phoneSessionVersion,
     }).from(appUsersTable)
       .where(eq(appUsersTable.id, auth.userId)).limit(1);
@@ -927,6 +1022,7 @@ router.get(
       authMethod: auth.authMethod,
       adjustmentPartyIds: auth.role === "staff" ? targets.map((party) => party.id) : [],
       ...(auth.phone ? { phone: auth.phone } : {}),
+      ...(user?.email ? { email: user.email } : {}),
     });
   },
 );

@@ -12,7 +12,7 @@ import {
  */
 export async function createPersonalBookForRemovedStaff(
   user: typeof appUsersTable.$inferSelect,
-  provider: { firebaseUid?: string; supabaseUid?: string } = {},
+  provider: { firebaseUid?: string; googleSub?: string; supabaseUid?: string } = {},
 ): Promise<typeof appUsersTable.$inferSelect> {
   if (user.role !== "staff" || !user.workerAccessDeletedAt) return user;
   return db.transaction(async (tx) => {

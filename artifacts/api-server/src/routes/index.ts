@@ -46,7 +46,7 @@ export function createApiRouter(
   // before user-session auth so admin tokens are not rejected as user sessions.
   router.use(uploadsRouter);
 
-  // All routes below require a valid Firebase or phone OTP session.
+  // All routes below require a valid provider or phone OTP app session.
   router.use(requireAuth as any);
   router.use(enforceRoleAccess);
 

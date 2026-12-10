@@ -13,7 +13,7 @@ import {
 import { clearSavedAuthToken, getSavedAuthToken, saveAuthToken } from '@/lib/authStorage';
 
 type PhoneSession = { token: string };
-type AuthMethod = 'firebase' | 'supabase' | 'phone';
+type AuthMethod = 'firebase' | 'google' | 'supabase' | 'phone';
 
 const DELETED_ACCOUNT_MARKER = 'banglakhata.deleted-account-lockout';
 

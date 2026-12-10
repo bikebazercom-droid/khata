@@ -536,6 +536,7 @@ export function useAppAuth(options: { route?: string } = {}) {
     userId: resolvedAuthData?.userId,
     businessId: resolvedAuthData?.businessId ?? null,
     businessName: resolvedAuthData?.businessName,
+    email: resolvedAuthData?.email,
     phone: (resolvedAuthData as (typeof resolvedAuthData & { phone?: string }) | undefined)?.phone,
     needsBookName: resolvedAuthData?.needsBookName ?? false,
     adjustmentPartyIds: (resolvedAuthData as (typeof resolvedAuthData & { adjustmentPartyIds?: string[] }) | undefined)?.adjustmentPartyIds ?? [],

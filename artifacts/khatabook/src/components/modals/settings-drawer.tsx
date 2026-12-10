@@ -74,10 +74,10 @@ export function SettingsDrawer({
 }) {
   const { t, lang, setLang } = useLanguage();
   const queryClient = useQueryClient();
-  const { isAuthenticated, role, phone, authMethod, userId } = useAppAuth();
+  const { isAuthenticated, role, phone, authMethod, userId, email } = useAppAuth();
   const [firebaseEmail, setFirebaseEmail] = useState<string | null>(null);
   useEffect(() => subscribeFirebaseEmail(setFirebaseEmail), []);
-  const isSignedIn = authMethod === 'firebase' || authMethod === 'supabase';
+  const isSignedIn = authMethod === 'firebase' || authMethod === 'google' || authMethod === 'supabase';
   const signOut = signOutFirebase;
   const removeOwnerPushToken = useRemoveOwnerPushToken();
   const [, navigate] = useLocation();
@@ -107,7 +107,7 @@ export function SettingsDrawer({
 
   const loginIdentity = authMethod === 'phone'
     ? phone || readOfflineIdentity()?.phone
-    : firebaseEmail;
+    : email || firebaseEmail;
 
   const handleConfirmDelete = useCallback(async () => {
     if (isDeleting) return;

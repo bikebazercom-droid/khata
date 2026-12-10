@@ -78,6 +78,30 @@ export const ExchangeSupabaseSessionResponse = zod.object({
 
 
 /**
+ * @summary Verify a Google Identity Services credential and create an app session
+ */
+export const googleSignInBodyCredentialMax = 10000;
+
+
+
+export const GoogleSignInBody = zod.object({
+  "credential": zod.string().min(1).max(googleSignInBodyCredentialMax)
+})
+
+export const GoogleSignInResponse = zod.object({
+  "success": zod.literal(true),
+  "user": zod.object({
+  "userId": zod.string(),
+  "email": zod.string(),
+  "displayName": zod.string().nullish(),
+  "role": zod.enum(['owner', 'staff']),
+  "businessId": zod.string(),
+  "businessName": zod.string()
+})
+})
+
+
+/**
  * @summary Send a phone sign-in code
  */
 export const sendPhoneOtpBodyDeliveryMethodDefault = `sms`;
@@ -137,7 +161,8 @@ export const GetAuthMeResponse = zod.object({
   "businessId": zod.string(),
   "userId": zod.string(),
   "businessName": zod.string(),
-  "authMethod": zod.enum(['phone', 'firebase', 'supabase']),
+  "authMethod": zod.enum(['phone', 'firebase', 'google', 'supabase']),
+  "email": zod.string().nullish(),
   "adjustmentPartyIds": zod.array(zod.string()),
   "phone": zod.string().optional()
 })
@@ -796,7 +821,7 @@ export const ListAdminUsersResponse = zod.object({
   "name": zod.string(),
   "email": zod.string().nullable(),
   "phone": zod.string().nullable(),
-  "authProvider": zod.enum(['phone_otp', 'firebase']),
+  "authProvider": zod.enum(['phone_otp', 'firebase', 'google']),
   "status": zod.enum(['active', 'suspended']),
   "isOnline": zod.boolean(),
   "createdAt": zod.coerce.date(),
@@ -820,7 +845,7 @@ export const GetAdminUserResponse = zod.object({
   "name": zod.string(),
   "email": zod.string().nullable(),
   "phone": zod.string().nullable(),
-  "authProvider": zod.enum(['phone_otp', 'firebase']),
+  "authProvider": zod.enum(['phone_otp', 'firebase', 'google']),
   "status": zod.enum(['active', 'suspended']),
   "isOnline": zod.boolean(),
   "createdAt": zod.coerce.date(),
@@ -853,7 +878,7 @@ export const UpdateAdminUserResponse = zod.object({
   "name": zod.string(),
   "email": zod.string().nullable(),
   "phone": zod.string().nullable(),
-  "authProvider": zod.enum(['phone_otp', 'firebase']),
+  "authProvider": zod.enum(['phone_otp', 'firebase', 'google']),
   "status": zod.enum(['active', 'suspended']),
   "isOnline": zod.boolean(),
   "createdAt": zod.coerce.date(),

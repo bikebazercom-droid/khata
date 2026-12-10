@@ -12,5 +12,6 @@ export type AuthMeAuthMethod = typeof AuthMeAuthMethod[keyof typeof AuthMeAuthMe
 export const AuthMeAuthMethod = {
   phone: 'phone',
   firebase: 'firebase',
+  google: 'google',
   supabase: 'supabase',
 } as const;

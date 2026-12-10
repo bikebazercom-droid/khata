@@ -12,6 +12,8 @@ export const appUsersTable = mysqlTable("app_users", {
   legacyIdentityId: varchar("clerk_user_id", { length: 255 }).unique(),
   /** Firebase Auth UID linked after a verified Google sign-in. */
   firebaseUid: varchar("firebase_uid", { length: 255 }).unique(),
+  /** Google subject linked after a verified Google Identity Services sign-in. */
+  googleSub: varchar("google_sub", { length: 255 }).unique(),
   /** Supabase Auth UID linked after a verified Google sign-in. */
   supabaseUid: varchar("supabase_uid", { length: 255 }).unique(),
   /** Set when signed in via custom phone OTP. Null for Google-only users. */

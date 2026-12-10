@@ -135,6 +135,7 @@ export type AuthMeAuthMethod = typeof AuthMeAuthMethod[keyof typeof AuthMeAuthMe
 export const AuthMeAuthMethod = {
   phone: 'phone',
   firebase: 'firebase',
+  google: 'google',
   supabase: 'supabase',
 } as const;
 
@@ -144,8 +145,41 @@ export interface AuthMe {
   userId: string;
   businessName: string;
   authMethod: AuthMeAuthMethod;
+  /** @nullable */
+  email?: string | null;
   adjustmentPartyIds: string[];
   phone?: string;
+}
+
+export interface GoogleSignInInput {
+  /**
+     * @minLength 1
+     * @maxLength 10000
+     */
+  credential: string;
+}
+
+export type GoogleSessionResultUserRole = typeof GoogleSessionResultUserRole[keyof typeof GoogleSessionResultUserRole];
+
+
+export const GoogleSessionResultUserRole = {
+  owner: 'owner',
+  staff: 'staff',
+} as const;
+
+export type GoogleSessionResultUser = {
+  userId: string;
+  email: string;
+  /** @nullable */
+  displayName?: string | null;
+  role: GoogleSessionResultUserRole;
+  businessId: string;
+  businessName: string;
+};
+
+export interface GoogleSessionResult {
+  success: true;
+  user: GoogleSessionResultUser;
 }
 
 export type PartyRole = typeof PartyRole[keyof typeof PartyRole];
@@ -552,6 +586,7 @@ export type AuthProvider = typeof AuthProvider[keyof typeof AuthProvider];
 export const AuthProvider = {
   phone_otp: 'phone_otp',
   firebase: 'firebase',
+  google: 'google',
 } as const;
 
 export interface AdminLoginInput {

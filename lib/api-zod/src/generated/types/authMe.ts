@@ -14,6 +14,8 @@ export interface AuthMe {
   userId: string;
   businessName: string;
   authMethod: AuthMeAuthMethod;
+  /** @nullable */
+  email?: string | null;
   adjustmentPartyIds: string[];
   phone?: string;
 }

@@ -19,7 +19,8 @@ export interface MeResponse {
   businessName?: string;
   needsBookName?: boolean;
   phone?: string;
-  authMethod: "firebase" | "supabase" | "phone";
+  email?: string | null;
+  authMethod: "firebase" | "google" | "supabase" | "phone";
   role?: "owner" | "staff";
 }
 

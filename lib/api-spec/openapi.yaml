@@ -122,6 +122,48 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+  /auth/google:
+    post:
+      operationId: googleSignIn
+      tags: [auth]
+      summary: Verify a Google Identity Services credential and create an app session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GoogleSignInInput"
+      responses:
+        "200":
+          description: Authenticated user returned and HttpOnly session cookie issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GoogleSessionResult"
+        "400":
+          description: Invalid Google credential request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Google credential is invalid or unverified
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: User account is suspended or deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Google sign-in is not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
   /auth/phone/send-otp:
     post:
       operationId: sendPhoneOtp
@@ -1422,13 +1464,47 @@ components:
           type: string
         authMethod:
           type: string
-          enum: [phone, firebase, supabase]
+          enum: [phone, firebase, google, supabase]
+        email:
+          type: ["string", "null"]
         adjustmentPartyIds:
           type: array
           items:
             type: string
         phone:
           type: string
+    GoogleSignInInput:
+      type: object
+      required: [credential]
+      properties:
+        credential:
+          type: string
+          minLength: 1
+          maxLength: 10000
+    GoogleSessionResult:
+      type: object
+      required: [success, user]
+      properties:
+        success:
+          type: boolean
+          enum: [true]
+        user:
+          type: object
+          required: [userId, email, role, businessId, businessName]
+          properties:
+            userId:
+              type: string
+            email:
+              type: string
+            displayName:
+              type: ["string", "null"]
+            role:
+              type: string
+              enum: [owner, staff]
+            businessId:
+              type: string
+            businessName:
+              type: string
     PartyRole:
       type: string
       enum: [CUSTOMER, SUPPLIER]
@@ -1975,7 +2051,7 @@ components:
 
     AuthProvider:
       type: string
-      enum: [phone_otp, firebase]
+      enum: [phone_otp, firebase, google]
 
     AdminLoginInput:
       type: object

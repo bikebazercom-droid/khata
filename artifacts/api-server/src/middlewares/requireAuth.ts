@@ -30,7 +30,7 @@ export interface AuthenticatedRequest extends Request {
   businessId: string;
   role: "owner" | "staff";
   status: "active" | "suspended";
-  authMethod: "firebase" | "supabase" | "phone" | "dev";
+  authMethod: "firebase" | "google" | "supabase" | "phone" | "dev";
   verifiedEmail?: string;
   phone?: string;
 }
@@ -105,7 +105,7 @@ async function linkUserBusiness(userId: string, businessId: string) {
 }
 
 async function claimWorkerInvite(
-  identity: { email?: string; phone?: string; firebaseUid?: string; supabaseUid?: string },
+  identity: { email?: string; phone?: string; firebaseUid?: string; googleSub?: string; supabaseUid?: string },
   existing?: AppUser,
 ) {
   return db.transaction(async (tx) => {
@@ -128,6 +128,7 @@ async function claimWorkerInvite(
       await tx.update(appUsersTable).set({
         workerAccessDeletedAt: null, status: "active", adjustmentPartyIds: [],
         ...(identity.firebaseUid ? { firebaseUid: identity.firebaseUid } : {}),
+        ...(identity.googleSub ? { googleSub: identity.googleSub } : {}),
         ...(identity.supabaseUid ? { supabaseUid: identity.supabaseUid } : {}),
       }).where(and(eq(appUsersTable.id, existing.id), eq(appUsersTable.status, "suspended"),
         isNotNull(appUsersTable.workerAccessDeletedAt)));
@@ -141,6 +142,7 @@ async function claimWorkerInvite(
       await tx.insert(appUsersTable).values({
         id: staffId,
         firebaseUid: identity.firebaseUid,
+        googleSub: identity.googleSub,
         supabaseUid: identity.supabaseUid,
         verifiedEmail: identity.email,
         phone: identity.phone,
@@ -269,6 +271,114 @@ export async function getOrCreateFirebaseUser(
       const [user] = await tx.select().from(appUsersTable)
         .where(eq(appUsersTable.id, userId)).limit(1);
       return user!;
+  });
+}
+
+export async function getOrCreateGoogleUser(
+  googleSub: string,
+  verifiedEmail: string,
+  displayName?: string,
+): Promise<AppUser> {
+  const email = verifiedEmail.trim().toLowerCase();
+  const [bySub] = await db.select().from(appUsersTable)
+    .where(eq(appUsersTable.googleSub, googleSub)).limit(1);
+  if (bySub) {
+    if (bySub.role === "staff" && bySub.workerAccessDeletedAt) {
+      return createPersonalBookForRemovedStaff(bySub, { googleSub });
+    }
+    return bySub;
+  }
+
+  const deletedSub = hashDeletedAccountIdentity("google", googleSub);
+  const [deletedAccount] = await db.select({ id: appUsersTable.id }).from(appUsersTable)
+    .where(and(
+      eq(appUsersTable.googleSub, deletedSub),
+      isNotNull(appUsersTable.workerAccessDeletedAt),
+    )).limit(1);
+  if (deletedAccount) throw new Error("This account was deleted and cannot be restored by sign-in.");
+
+  const deletedEmail = hashDeletedAccountIdentity("email", email);
+  const [deletedEmailAccount] = await db.select({ id: appUsersTable.id }).from(appUsersTable)
+    .where(and(
+      eq(appUsersTable.verifiedEmail, deletedEmail),
+      eq(appUsersTable.role, "owner"),
+      isNotNull(appUsersTable.workerAccessDeletedAt),
+    )).limit(1);
+  if (deletedEmailAccount) throw new Error("This account was deleted and cannot be restored by sign-in.");
+
+  const emailMatches = await db.select().from(appUsersTable)
+    .where(sql`lower(${appUsersTable.verifiedEmail}) = ${email}`).limit(2);
+  if (emailMatches.length > 1) {
+    throw new Error("Verified email matches multiple accounts; administrator review is required");
+  }
+  const existing = emailMatches[0];
+  if (existing) {
+    if (existing.googleSub && existing.googleSub !== googleSub) {
+      throw new Error("This account is already linked to another Google identity");
+    }
+    if (existing.workerAccessDeletedAt) {
+      return (await claimWorkerInvite({ email, googleSub }, existing))
+        ?? createPersonalBookForRemovedStaff(existing, { googleSub });
+    }
+    if (existing.status !== "active") return existing;
+    await db.update(appUsersTable)
+      .set({ googleSub })
+      .where(eq(appUsersTable.id, existing.id));
+    const [linked] = await db.select().from(appUsersTable)
+      .where(eq(appUsersTable.id, existing.id)).limit(1);
+    await linkUserBusiness(existing.id, existing.businessId);
+    return linked!;
+  }
+
+  const invitedStaff = await claimWorkerInvite({ email, googleSub });
+  if (invitedStaff) return invitedStaff;
+
+  return withLockedMysqlTransaction(`google-email:${email}`, async (tx) => {
+    const [concurrentUser] = await tx.select().from(appUsersTable)
+      .where(eq(appUsersTable.googleSub, googleSub)).limit(1);
+    if (concurrentUser) return concurrentUser;
+
+    const concurrentEmailMatches = await tx.select().from(appUsersTable)
+      .where(sql`lower(${appUsersTable.verifiedEmail}) = ${email}`).limit(2);
+    if (concurrentEmailMatches.length > 1) {
+      throw new Error("Verified email matches multiple accounts; administrator review is required");
+    }
+    const concurrentEmailUser = concurrentEmailMatches[0];
+    if (concurrentEmailUser) {
+      if (concurrentEmailUser.workerAccessDeletedAt) {
+        throw new Error("This account's access changed during sign-in. Please try again.");
+      }
+      if (concurrentEmailUser.status !== "active") return concurrentEmailUser;
+      if (concurrentEmailUser.googleSub && concurrentEmailUser.googleSub !== googleSub) {
+        throw new Error("This account is already linked to another Google identity");
+      }
+      await tx.update(appUsersTable).set({ googleSub })
+        .where(eq(appUsersTable.id, concurrentEmailUser.id));
+      await tx.insert(userBusinessesTable).ignore()
+        .values({ userId: concurrentEmailUser.id, businessId: concurrentEmailUser.businessId });
+      const [linked] = await tx.select().from(appUsersTable)
+        .where(eq(appUsersTable.id, concurrentEmailUser.id)).limit(1);
+      return linked!;
+    }
+
+    const businessId = randomUUID();
+    await tx.insert(businessesTable).values({ id: businessId, name: "আমার খাতা" });
+    await tx.insert(businessSettingsTable).values({
+      id: randomUUID(), businessId, storeName: "আমার খাতা",
+    });
+    const userId = randomUUID();
+    await tx.insert(appUsersTable).values({
+      id: userId,
+      googleSub,
+      verifiedEmail: email,
+      displayName: displayName?.trim() || null,
+      businessId,
+      role: "owner",
+    });
+    await tx.insert(userBusinessesTable).values({ userId, businessId });
+    const [user] = await tx.select().from(appUsersTable)
+      .where(eq(appUsersTable.id, userId)).limit(1);
+    return user!;
   });
 }
 
@@ -437,6 +547,7 @@ async function resolveBusinessId(
 const SESSION_SECRET = process.env.SESSION_SECRET!;
 const COOKIE_NAME = "phone_session";
 const FIREBASE_COOKIE_NAME = "firebase_session";
+const GOOGLE_COOKIE_NAME = "google_session";
 const SUPABASE_COOKIE_NAME = "supabase_session";
 // Browsers cap persistent cookies at roughly 400 days. Renew the cookie on
 // authenticated requests so active phone sessions remain signed in until logout.
@@ -455,6 +566,13 @@ interface FirebaseSessionPayload {
   userId: string;
   businessId: string;
   firebaseUid: string;
+  sessionVersion: number;
+}
+
+interface GoogleSessionPayload {
+  userId: string;
+  businessId: string;
+  googleSub: string;
   sessionVersion: number;
 }
 
@@ -510,6 +628,21 @@ export function clearFirebaseSession(res: Response): void {
   res.clearCookie(FIREBASE_COOKIE_NAME, { path: "/" });
 }
 
+export function issueGoogleSession(res: Response, payload: GoogleSessionPayload): void {
+  const token = jwt.sign(payload, SESSION_SECRET);
+  res.cookie(GOOGLE_COOKIE_NAME, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    maxAge: FIREBASE_SESSION_COOKIE_MAX_AGE_MS,
+    path: "/",
+  });
+}
+
+export function clearGoogleSession(res: Response): void {
+  res.clearCookie(GOOGLE_COOKIE_NAME, { path: "/" });
+}
+
 export function issueSupabaseSession(res: Response, payload: SupabaseSessionPayload): void {
   const token = jwt.sign(payload, SESSION_SECRET);
   res.cookie(SUPABASE_COOKIE_NAME, token, {
@@ -535,6 +668,21 @@ function verifyFirebaseSession(token: string): FirebaseSessionPayload | null {
       || !Number.isInteger(value.sessionVersion)
     ) return null;
     return value as FirebaseSessionPayload;
+  } catch {
+    return null;
+  }
+}
+
+function verifyGoogleSession(token: string): GoogleSessionPayload | null {
+  try {
+    const value = jwt.verify(token, SESSION_SECRET) as Partial<GoogleSessionPayload>;
+    if (
+      typeof value.userId !== "string"
+      || typeof value.businessId !== "string"
+      || typeof value.googleSub !== "string"
+      || !Number.isInteger(value.sessionVersion)
+    ) return null;
+    return value as GoogleSessionPayload;
   } catch {
     return null;
   }
@@ -577,6 +725,8 @@ export async function requireAuth(
 ): Promise<void> {
   const isNativeSessionExchange = isNativeWebViewSessionExchange(req);
   const hasWebViewSessionCookie = Boolean(
+    (req as any).cookies?.[GOOGLE_COOKIE_NAME]
+    ||
     (req as any).cookies?.[FIREBASE_COOKIE_NAME]
     || (req as any).cookies?.[SUPABASE_COOKIE_NAME]
     || (req as any).cookies?.[COOKIE_NAME],
@@ -620,6 +770,42 @@ export async function requireAuth(
       req.log?.warn({ err }, "[requireAuth] Dev bypass setup failed; falling through to real auth");
       // Fall through to real auth if the bypass setup fails.
     }
+  }
+
+  // ── Try persistent Google Identity Services browser session ──
+  const googleCookie = isNativeSessionExchange ? undefined : (req as any).cookies?.[GOOGLE_COOKIE_NAME];
+  if (googleCookie) {
+    const payload = verifyGoogleSession(googleCookie);
+    if (payload) {
+      const [user] = await db.select().from(appUsersTable)
+        .where(eq(appUsersTable.id, payload.userId)).limit(1);
+      if (
+        !user
+        || user.status !== "active"
+        || user.workerAccessDeletedAt
+        || user.googleSub !== payload.googleSub
+        || user.phoneSessionVersion !== payload.sessionVersion
+      ) {
+        clearGoogleSession(res);
+        res.status(401).json({ error: "Invalid or revoked session" });
+        return;
+      }
+      const businessId = await resolveBusinessId(user, req);
+      if (!businessId) {
+        res.status(403).json({ error: "Business access denied" });
+        return;
+      }
+      issueGoogleSession(res, { ...payload, businessId });
+      const authReq = req as AuthenticatedRequest;
+      authReq.userId = user.id;
+      authReq.businessId = businessId;
+      authReq.role = user.role;
+      authReq.status = user.status;
+      authReq.authMethod = "google";
+      authReq.verifiedEmail = user.verifiedEmail ?? undefined;
+      return next();
+    }
+    clearGoogleSession(res);
   }
 
   // ── Try persistent Firebase-backed browser session ──

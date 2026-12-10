@@ -26,6 +26,13 @@ in Replit does not mean the same variable exists on Hostinger.
   Node runtime so the API server can verify Firebase ID tokens. Enable Google
   sign-in in Firebase Authentication and add `banglakhata.com` to Firebase
   Console's Authorized Domains. No Supabase Auth configuration is required.
+- For Google Identity Services web sign-in, set `VITE_GOOGLE_CLIENT_ID` in the
+  frontend build environment and the matching `GOOGLE_CLIENT_ID` in the Node
+  runtime. These are public OAuth client IDs, not client secrets. The backend
+  verifies the Google ID token and issues an HttpOnly app-session cookie.
+  Google OAuth apps in Testing mode still accept only the configured test users;
+  code cannot remove that Google Console restriction. Publish the consent screen
+  to Production when sign-in should be available to everyone.
 
 ## Public phone sign-in and persistent Android sessions
 
@@ -63,6 +70,7 @@ in Replit does not mean the same variable exists on Hostinger.
 | `SERVE_FRONTENDS=true` | Serves the built web and admin apps from the API server. This is the production default unless explicitly set to `false`. |
 | `DATABASE_URL` | Hostinger MySQL connection string (`mysql://user:password@host:3306/database`). `MYSQL_DATABASE_URL` is also supported and takes precedence when set. |
 | `SESSION_SECRET` | Long, random server secret used for phone sessions, OTP hashing, and persistent rate limits. |
+| `GOOGLE_CLIENT_ID` | Google Web OAuth client ID used to verify Google Identity Services ID tokens. |
 | `ADMIN_USERNAME` | Admin-panel login name. |
 | `ADMIN_PASSWORD` | Strong, unique admin-panel password. |
 | `ADMIN_SECRET` | Long, random secret used to sign admin sessions; keep distinct from `SESSION_SECRET`. |
