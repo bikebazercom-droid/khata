@@ -2,19 +2,19 @@
   "expo": {
     "name": "BanglaKhata",
     "slug": "khatabook-mobile",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "banglakhata",
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.banglakhata.mobile",
-      "buildNumber": "1",
+      "buildNumber": "2",
       "supportsTablet": false
     },
     "android": {
       "package": "com.banglakhata.app",
-      "versionCode": 4,
+      "versionCode": 5,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",

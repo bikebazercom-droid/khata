@@ -28,16 +28,14 @@ function offlineShell() {
     apply: 'build' as const,
     async closeBundle() {
       const dir = path.resolve(import.meta.dirname, 'dist/public');
-      const sharp = (await import('sharp')).default;
-      await sharp(path.resolve(import.meta.dirname, 'public/icon-192.png'))
-        .resize(512, 512).png().toFile(path.join(dir, 'icon-512.png'));
       async function files(folder: string): Promise<string[]> {
         const result: string[] = [];
         for (const entry of await readdir(path.join(dir, folder), { withFileTypes: true })) {
           const relative = path.posix.join(folder, entry.name);
           if (entry.isDirectory()) result.push(...await files(relative));
           else if (relative === 'index.html' || relative === 'manifest.webmanifest' ||
-            relative === 'logo.svg' || relative === 'logo-icon.svg' || relative === 'icon-192.png' || relative === 'icon-512.png' ||
+            relative === 'logo.svg' || relative === 'logo-icon.svg' || relative === 'favicon.svg' ||
+            relative === 'icon-192.png' || relative === 'icon-512.png' ||
             relative.startsWith('assets/') || relative.startsWith('fonts/') || relative.startsWith('sounds/')) result.push(relative);
         }
         return result;

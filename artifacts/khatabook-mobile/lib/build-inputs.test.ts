@@ -27,7 +27,7 @@ describe('mobile build inputs', () => {
     const { expo } = JSON.parse(readFileSync(new URL('app.json', appRoot), 'utf8'));
     expect(expo.android.package).toBe('com.banglakhata.app');
     expect(expo.android.adaptiveIcon.foregroundImage).not.toBe(expo.icon);
-    expect(expo.android.adaptiveIcon.backgroundColor).toBe('#194D8F');
+    expect(expo.android.adaptiveIcon.backgroundColor).toBe('#1A529F');
     for (const asset of [expo.icon, expo.android.adaptiveIcon.foregroundImage]) {
       const png = readFileSync(fileURLToPath(new URL(asset, appRoot)));
       expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');

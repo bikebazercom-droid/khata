@@ -1,14 +1,12 @@
 # Launcher artwork
 
-`icon.png` uses the actual Banglakhata Google Play listing artwork, not a
-recreation or a screenshot crop.
+`icon.png` uses the exact square artwork supplied by the app owner for the
+Banglakhata launcher icon, splash screen, and web/PWA branding.
 
-Source listing: https://play.google.com/store/apps/details?id=com.banglakhata.app
-
-`adaptive-icon.png` contains that same artwork centered on a transparent square
-at 60% of the canvas width. Keep this padding: Android masks adaptive icons into
-different shapes, and the title at the bottom must stay inside the central safe
-area. The blue adaptive background is configured in `app.json`.
+`adaptive-icon.png` contains the exact same artwork centered on a transparent
+square at 60% of the canvas width. Keep this padding: Android masks adaptive
+icons into different shapes, and the title at the bottom must stay inside the
+central safe area. Its sampled blue background is configured in `app.json`.
 
 Both files are 1024 × 1024 PNGs. Do not point the adaptive foreground at the
 unpadded full-bleed icon.
