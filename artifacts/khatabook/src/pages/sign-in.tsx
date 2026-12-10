@@ -144,7 +144,7 @@ function GoogleSignIn() {
           theme: 'outline',
           size: 'large',
           type: 'standard',
-          text: 'continue_with',
+          text: 'signin_with',
           shape: 'rectangular',
           logo_alignment: 'left',
           width: Math.round(Math.min(380, buttonHost.clientWidth || 360)),

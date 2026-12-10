@@ -180,7 +180,7 @@ router.post("/auth/google", rateLimit({
       success: true,
       user: {
         userId: user.id,
-        email: user.verifiedEmail,
+        email: user.verifiedEmail ?? identity.email,
         displayName: user.displayName,
         role: user.role,
         businessId: user.businessId,
