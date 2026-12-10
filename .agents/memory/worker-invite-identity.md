@@ -9,11 +9,11 @@ Allow only one pending worker invitation per normalized verified identity across
 
 **How to apply:** If multiple-business staff membership is later requested, design an explicit invitation acceptance step and business selection before relaxing this constraint; a business-scoped duplicate check alone is insufficient.
 
-Deleting staff access means removing business access, not destroying the authentication identity or historic transaction attribution. Explicit reinvitation is allowed; it must require fresh authentication and must not revive previously revoked sessions.
+Deleting staff access means removing business access, not destroying the authentication identity or historic transaction attribution. After removal, the user wants the same phone number or Gmail to be usable for a new, separate personal book.
 
-**Why:** The owner chose removable access with later reinvitation, not a permanent ban. Physically deleting the user identity can trigger automatic owner provisioning on the next sign-in and break historical attribution.
+**Why:** The user clarified that deletion must automatically log the friend out, without a confirmation button. They must then verify OTP again and start their own new company/book with a new name. Removal is not a permanent ban; the former employer's ledger and historical creator attribution must remain intact.
 
-**How to apply:** Preserve the identity/audit boundary whenever changing deletion or invite claims. Deleted staff must never regain access from old grants, ordinary activation, or stale sessions.
+**How to apply:** Revoke old sessions, assignments, shared-book memberships and cached staff data; automatically sign out and open sign-in. Only a new verified sign-in may recover a private book; ordinary authenticated requests must never provision one or restore the former grant. Keep the recovered book name blank until company-name onboarding is completed. Keep temporary suspension distinct from permanent access removal. Preserve historical attribution even after the identity changes from staff to personal owner.
 
 Revocation must also cover identity-provider sessions the API has never seen.
 

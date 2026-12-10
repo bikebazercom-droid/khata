@@ -1,16 +1,13 @@
 ---
-name: Firebase authentication migration
-description: Chosen web/mobile providers and identity-linking constraints for BanglaKhata.
+name: Web and Android sign-in providers
+description: Both web and Android Google sign-in use Firebase Auth alongside phone OTP
 ---
 
-Use Supabase Auth for web Google sign-in. Keep the Android app on native Google OAuth in the system browser with its Firebase exchange and keep phone OTP available. Link imported owner/staff accounts only by a unique verified email. Preserve original imported identity IDs and existing ledger access.
+Both web (`banglakhata.com`) and Android Google sign-in use Firebase Auth, exchanging verified Firebase ID tokens at `POST /api/auth/firebase/session`. Phone OTP remains independent.
 
-**Why:** The user chose to replace the web Google flow with Supabase Auth while preserving native Android Google sign-in and phone OTP. Earlier account decisions preserve imported IDs and link only by unique verified email.
+- **Web Google sign-in**: Uses `beginGoogleSignIn` (popup with redirect fallback) and `finishGoogleRedirect` in `artifacts/khatabook/src/lib/firebaseClient.ts`. No Supabase Auth env vars or client bootstrap are required.
+- **Returning web Google users**: `getOrCreateFirebaseUser` in `artifacts/api-server/src/middlewares/requireAuth.ts` links existing accounts by verified email (`lower(verified_email)`) and attaches `firebase_uid`, preserving ledgers and staff permissions.
+- **Android Google sign-in**: Native Google Sign-In exchanges its Google ID token for a Firebase ID token and posts to the same `/api/auth/firebase/session` endpoint.
 
-**How to apply:** Keep the web Supabase flow separate from Android's Firebase bridge and phone OTP. Retain existing account IDs and require verified-email matching when linking users across providers. The web flow also depends on Supabase's Google provider and production redirect allowlist.
-
-Verified Google users can sign up on the web without admin preapproval.
-
-**Why:** The user explicitly chose direct web sign-in for all verified Google accounts, not a one-off Gmail approval.
-
-**How to apply:** An uninvited new Google user must get an independent empty book, never the reserved book that may contain legacy records. Keep existing staff invitations, suspensions, and the native Android and phone access rules intact.
+**Why:** Migrated web Google sign-in off Supabase Auth onto Firebase Auth so BanglaKhata has zero runtime dependency on Supabase.
+**How to apply:** Keep all web and mobile Google sign-in and logout flows on Firebase Auth; do not reintroduce Supabase Auth bootstrap or `VITE_SUPABASE_ANON_KEY` requirements.

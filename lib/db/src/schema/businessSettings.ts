@@ -1,22 +1,23 @@
-import { pgTable, text, uuid, numeric } from "drizzle-orm/pg-core";
+import { mysqlTable, varchar, decimal } from "drizzle-orm/mysql-core";
+import { randomUUID } from "node:crypto";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { businessesTable } from "./businesses";
 
-export const businessSettingsTable = pgTable("business_settings", {
-  id: uuid("id").primaryKey().defaultRandom(),
+export const businessSettingsTable = mysqlTable("business_settings", {
+  id: varchar("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
   /** Which business these settings belong to. Null for legacy rows created before multi-tenancy. */
-  businessId: uuid("business_id")
+  businessId: varchar("business_id", { length: 36 })
     .references(() => businessesTable.id)
     .unique(),
-  storeName: text("store_name").notNull().default("আমার খাতা"),
-  language: text("language").notNull().default("English"),
-  onlineCollectionBalance: numeric("online_collection_balance", {
+  storeName: varchar("store_name", { length: 255 }).notNull().default("আমার খাতা"),
+  language: varchar("language", { length: 64 }).notNull().default("English"),
+  onlineCollectionBalance: decimal("online_collection_balance", {
     precision: 20,
     scale: 2,
   })
     .notNull()
-    .default("0"),
+    .default("0.00"),
 });
 
 export const insertBusinessSettingsSchema = createInsertSchema(

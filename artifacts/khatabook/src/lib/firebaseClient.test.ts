@@ -16,9 +16,13 @@ vi.mock('firebase/auth', () => ({
   signInWithRedirect: vi.fn(),
   signOut: mocks.signOut,
 }));
-import { signOutFirebase } from './firebaseClient';
+import {
+  isFirebaseConfigured,
+  signOutFirebase,
+  subscribeFirebaseEmail,
+} from './firebaseClient';
 
-describe('Firebase logout after staff revocation', () => {
+describe('Firebase web auth helpers and logout after staff revocation', () => {
   beforeEach(() => {
     for (const name of ['API_KEY', 'AUTH_DOMAIN', 'PROJECT_ID', 'STORAGE_BUCKET', 'MESSAGING_SENDER_ID', 'APP_ID']) {
       vi.stubEnv(`VITE_FIREBASE_${name}`, 'test-public-value');
@@ -28,6 +32,16 @@ describe('Firebase logout after staff revocation', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+  });
+
+  it('reports configured state and degrades subscribeFirebaseEmail cleanly when env vars are missing', () => {
+    expect(isFirebaseConfigured()).toBe(true);
+    vi.stubEnv('VITE_FIREBASE_API_KEY', '');
+    expect(isFirebaseConfigured()).toBe(false);
+    const onEmail = vi.fn();
+    const unsub = subscribeFirebaseEmail(onEmail);
+    expect(onEmail).toHaveBeenCalledWith(null);
+    expect(() => unsub()).not.toThrow();
   });
 
   it('clears the provider even when the revoked app session returns 403', async () => {

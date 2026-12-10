@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import request from "supertest";
 import { afterEach, describe, expect, it } from "vitest";
@@ -35,15 +36,16 @@ describe("business creation", () => {
   });
 
   it("creates a business, its settings, and the owner membership together", async () => {
-    const [ownerBusiness] = await db.insert(businessesTable)
-      .values({ name: "Business route test owner" }).returning();
-    ownerBusinessId = ownerBusiness!.id;
-    const [owner] = await db.insert(appUsersTable).values({
-      businessId: ownerBusiness!.id,
-      firebaseUid: `business-create-${crypto.randomUUID()}`,
+    ownerBusinessId = randomUUID();
+    await db.insert(businessesTable)
+      .values({ id: ownerBusinessId, name: "Business route test owner" });
+    userId = randomUUID();
+    await db.insert(appUsersTable).values({
+      id: userId,
+      businessId: ownerBusinessId,
+      firebaseUid: `business-create-${randomUUID()}`,
       role: "owner",
-    }).returning();
-    userId = owner!.id;
+    });
 
     const app = express();
     app.use(express.json());

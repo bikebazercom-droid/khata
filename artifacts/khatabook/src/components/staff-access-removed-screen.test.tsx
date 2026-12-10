@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   phone: vi.fn(),
   firebase: vi.fn(),
-  supabase: vi.fn(),
   clearIdentity: vi.fn(),
   markLogout: vi.fn(),
   clearUploads: vi.fn(),
@@ -16,7 +15,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock('wouter', () => ({ useLocation: () => ['/party/old-book', mocks.navigate] }));
 vi.mock('@/lib/phoneAuth', () => ({ phoneLogout: mocks.phone }));
 vi.mock('@/lib/firebaseClient', () => ({ signOutFirebase: mocks.firebase }));
-vi.mock('@/lib/supabaseAuth', () => ({ signOutSupabase: mocks.supabase }));
 vi.mock('@/lib/offlineSession', () => ({
   clearOfflineIdentity: mocks.clearIdentity,
   markLocalLogoutPending: mocks.markLogout,
@@ -43,7 +41,6 @@ describe('forced logout after staff access deletion', () => {
     localStorage.setItem('selected_business_id', 'former-book');
     mocks.phone.mockResolvedValue(undefined);
     mocks.firebase.mockResolvedValue(undefined);
-    mocks.supabase.mockResolvedValue(undefined);
   });
 
   it('logs out automatically without a click and replaces the old ledger route', async () => {
@@ -51,7 +48,6 @@ describe('forced logout after staff access deletion', () => {
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/sign-in', { replace: true }));
     expect(mocks.phone).toHaveBeenCalledTimes(1);
     expect(mocks.firebase).toHaveBeenCalledTimes(1);
-    expect(mocks.supabase).toHaveBeenCalledTimes(1);
     expect(mocks.markLogout).toHaveBeenCalled();
     expect(mocks.clearIdentity).toHaveBeenCalled();
     expect(mocks.clearUploads).toHaveBeenCalled();
@@ -60,9 +56,9 @@ describe('forced logout after staff access deletion', () => {
     expect(reset).toHaveBeenCalledWith({ queryKey: authMeQueryKey(), exact: true });
   });
 
-  it('waits for provider logout before permitting a fresh sign-in', async () => {
+  it('waits for Firebase provider logout before permitting a fresh sign-in', async () => {
     let finish!: () => void;
-    mocks.supabase.mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));
+    mocks.firebase.mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));
     renderRevocation();
     expect(mocks.navigate).not.toHaveBeenCalled();
     await act(async () => { finish(); });
@@ -73,7 +69,6 @@ describe('forced logout after staff access deletion', () => {
     mocks.phone.mockRejectedValue(new Error('Session already revoked'));
     renderRevocation();
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/sign-in', { replace: true }));
-    expect(mocks.supabase).toHaveBeenCalledOnce();
     expect(mocks.firebase).toHaveBeenCalledOnce();
   });
 });

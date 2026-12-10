@@ -64,15 +64,24 @@ router.post("/notifications/:notificationId/read", async (req, res): Promise<voi
     return;
   }
 
-  const [notification] = await db
+  const readAt = new Date();
+  await db
     .update(notificationsTable)
-    .set({ readAt: new Date() })
+    .set({ readAt })
+    .where(and(
+      eq(notificationsTable.id, params.data.notificationId),
+      eq(notificationsTable.businessId, auth.businessId),
+      eq(notificationsTable.recipientUserId, auth.userId),
+    ));
+  const [notification] = await db
+    .select()
+    .from(notificationsTable)
     .where(and(
       eq(notificationsTable.id, params.data.notificationId),
       eq(notificationsTable.businessId, auth.businessId),
       eq(notificationsTable.recipientUserId, auth.userId),
     ))
-    .returning();
+    .limit(1);
   if (!notification) {
     res.status(404).json({ error: "Notification not found" });
     return;
@@ -88,22 +97,22 @@ router.post("/notifications/read-all", async (req, res): Promise<void> => {
   const auth = requireOwner(req, res);
   if (!auth) return;
 
-  const updated = await db
+  const [updateResult] = await db
     .update(notificationsTable)
     .set({ readAt: new Date() })
     .where(and(
       eq(notificationsTable.businessId, auth.businessId),
       eq(notificationsTable.recipientUserId, auth.userId),
       isNull(notificationsTable.readAt),
-    ))
-    .returning({ id: notificationsTable.id });
-  if (updated.length > 0) {
+    ));
+  const updatedCount = updateResult.affectedRows ?? 0;
+  if (updatedCount > 0) {
     broadcast(auth.businessId, {
       type: "notification.updated",
       payload: { recipientUserId: auth.userId },
     });
   }
-  res.json(MarkAllNotificationsReadResponse.parse({ updatedCount: updated.length }));
+  res.json(MarkAllNotificationsReadResponse.parse({ updatedCount }));
 });
 
 router.delete("/notifications", async (req, res): Promise<void> => {
@@ -121,15 +130,15 @@ router.delete("/notifications", async (req, res): Promise<void> => {
   if (parsed.data.notificationIds.length > 0) {
     filters.push(inArray(notificationsTable.id, parsed.data.notificationIds));
   }
-  const deleted = await db.delete(notificationsTable).where(and(...filters))
-    .returning({ id: notificationsTable.id });
-  if (deleted.length > 0) {
+  const [deleteResult] = await db.delete(notificationsTable).where(and(...filters));
+  const deletedCount = deleteResult.affectedRows ?? 0;
+  if (deletedCount > 0) {
     broadcast(auth.businessId, {
       type: "notification.updated",
       payload: { recipientUserId: auth.userId },
     });
   }
-  res.json(DeleteNotificationsResponse.parse({ deletedCount: deleted.length }));
+  res.json(DeleteNotificationsResponse.parse({ deletedCount }));
 });
 
 router.post("/notifications/push-token", async (req, res): Promise<void> => {
@@ -146,20 +155,20 @@ router.post("/notifications/push-token", async (req, res): Promise<void> => {
     return;
   }
 
+  const now = new Date();
   await db
     .insert(ownerPushTokensTable)
     .values({
       userId: auth.userId,
       token: parsed.data.token,
       platform: parsed.data.platform,
-      updatedAt: new Date(),
+      updatedAt: now,
     })
-    .onConflictDoUpdate({
-      target: ownerPushTokensTable.token,
+    .onDuplicateKeyUpdate({
       set: {
         userId: auth.userId,
         platform: parsed.data.platform,
-        updatedAt: new Date(),
+        updatedAt: now,
       },
     });
   res.status(204).end();

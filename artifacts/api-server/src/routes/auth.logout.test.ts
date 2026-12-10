@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import express from "express";
 import cookieParser from "cookie-parser";
 import request from "supertest";
@@ -30,10 +31,10 @@ describe("phone session logout", () => {
 
   beforeAll(async () => {
     phone = `+88017${Math.floor(Math.random() * 100_000_000).toString().padStart(8, "0")}`;
-    const [business] = await db.insert(businessesTable).values({ name: "Phone logout test" }).returning();
-    businessId = business!.id;
-    const [user] = await db.insert(appUsersTable).values({ businessId, phone, role: "staff" }).returning();
-    userId = user!.id;
+    businessId = randomUUID();
+    await db.insert(businessesTable).values({ id: businessId, name: "Phone logout test" });
+    userId = randomUUID();
+    await db.insert(appUsersTable).values({ id: userId, businessId, phone, role: "staff" });
     await db.insert(userBusinessesTable).values({ businessId, userId });
     token = jwt.sign({ userId, businessId, phone, sessionVersion: 0 }, process.env.SESSION_SECRET!);
   });

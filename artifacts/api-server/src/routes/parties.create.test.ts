@@ -2,22 +2,10 @@ import { randomUUID } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { drizzle } from "drizzle-orm/node-postgres";
-import pg from "pg";
-import * as schema from "@workspace/db";
-import { businessesTable, partiesTable } from "@workspace/db";
+import { db as testDb, businessesTable, partiesTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import partiesRouter from "./parties";
 import type { AuthenticatedRequest } from "../middlewares/requireAuth";
-
-const { Pool } = pg;
-
-if (!process.env.DATABASE_URL) {
-  throw new Error("DATABASE_URL must be set to run integration tests");
-}
-
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-const testDb = drizzle(pool, { schema });
 
 function makeApp(businessId: string) {
   const app = express();
@@ -38,13 +26,10 @@ function makeApp(businessId: string) {
 let businessId: string | undefined;
 
 beforeAll(async () => {
-  const [business] = await testDb
+  businessId = randomUUID();
+  await testDb
     .insert(businessesTable)
-    .values({ name: `Name-only party API test ${randomUUID()}` })
-    .returning({ id: businessesTable.id });
-
-  if (!business) throw new Error("Could not create the name-only party test business");
-  businessId = business.id;
+    .values({ id: businessId, name: `Name-only party API test ${randomUUID()}` });
 });
 
 afterAll(async () => {
@@ -52,7 +37,6 @@ afterAll(async () => {
     await testDb.delete(partiesTable).where(eq(partiesTable.businessId, businessId));
     await testDb.delete(businessesTable).where(eq(businessesTable.id, businessId));
   }
-  await pool.end();
 });
 
 describe("POST /parties without a phone number", () => {

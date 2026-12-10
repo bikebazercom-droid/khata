@@ -54,9 +54,9 @@ router.get("/ledger-entries", async (req, res): Promise<void> => {
     const term = `%${search}%`;
     conditions.push(
       or(
-        sql`${partiesTable.name} ilike ${term}`,
-        sql`${partiesTable.phone} ilike ${term}`,
-        sql`${ledgerEntriesTable.description} ilike ${term}`,
+        sql`LOWER(${partiesTable.name}) LIKE LOWER(${term})`,
+        sql`LOWER(${partiesTable.phone}) LIKE LOWER(${term})`,
+        sql`LOWER(${ledgerEntriesTable.description}) LIKE LOWER(${term})`,
       ) as any,
     );
   }

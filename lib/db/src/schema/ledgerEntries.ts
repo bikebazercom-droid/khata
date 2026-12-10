@@ -1,49 +1,49 @@
 import {
-  pgTable,
+  mysqlTable,
   index,
   text,
-  uuid,
-  numeric,
-  date,
-  timestamp,
-  pgEnum,
+  varchar,
+  decimal,
+  datetime,
+  mysqlEnum,
   boolean,
-  type AnyPgColumn,
-} from "drizzle-orm/pg-core";
+  type AnyMySqlColumn,
+} from "drizzle-orm/mysql-core";
+import { randomUUID } from "node:crypto";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { partiesTable } from "./parties";
 
-export const ledgerEntryTypeEnum = pgEnum("ledger_entry_type", [
+export const ledgerEntryTypeEnum = mysqlEnum("type", [
   "YOU_GAVE",
   "YOU_GOT",
 ]);
 
-export const ledgerEntriesTable = pgTable(
+export const ledgerEntriesTable = mysqlTable(
   "ledger_entries",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
-    partyId: uuid("party_id")
+    id: varchar("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
+    partyId: varchar("party_id", { length: 36 })
       .notNull()
       .references(() => partiesTable.id, { onDelete: "cascade" }),
-    createdByUserId: uuid("created_by_user_id"),
-    type: ledgerEntryTypeEnum("type").notNull(),
-    amount: numeric("amount", { precision: 20, scale: 2 }).notNull(),
-    description: text("description").notNull().default(""),
-    billReference: text("bill_reference"),
+    createdByUserId: varchar("created_by_user_id", { length: 36 }),
+    type: mysqlEnum("type", ["YOU_GAVE", "YOU_GOT"]).notNull(),
+    amount: decimal("amount", { precision: 20, scale: 2 }).notNull(),
+    description: text("description").notNull().$defaultFn(() => ""),
+    billReference: varchar("bill_reference", { length: 255 }),
     billImage: text("bill_image"),
-    dueDate: date("due_date", { mode: "string" }),
-    createdAt: timestamp("created_at", { withTimezone: true })
+    dueDate: varchar("due_date", { length: 10 }),
+    createdAt: datetime("created_at", { mode: "date", fsp: 3 })
       .notNull()
-      .defaultNow(),
+      .$defaultFn(() => new Date()),
     // Cross-customer transfer / adjustment fields
     isTransfer: boolean("is_transfer").notNull().default(false),
-    transferPartyId: uuid("transfer_party_id").references(
+    transferPartyId: varchar("transfer_party_id", { length: 36 }).references(
       () => partiesTable.id,
       { onDelete: "set null" },
     ),
-    linkedEntryId: uuid("linked_entry_id").references(
-      (): AnyPgColumn => ledgerEntriesTable.id,
+    linkedEntryId: varchar("linked_entry_id", { length: 36 }).references(
+      (): AnyMySqlColumn => ledgerEntriesTable.id,
       { onDelete: "set null" },
     ),
   },

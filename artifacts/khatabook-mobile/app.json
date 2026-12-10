@@ -18,7 +18,7 @@
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#194D8F"
+        "backgroundColor": "#1A529F"
       },
       "permissions": [
         "android.permission.INTERNET",

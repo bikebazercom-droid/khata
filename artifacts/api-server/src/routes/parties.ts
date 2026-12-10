@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   db,
   appUsersTable,
@@ -12,6 +12,7 @@ import {
   workerPartyAssignmentsTable,
 } from "@workspace/db";
 import { broadcast } from "../lib/eventBus";
+import { withLockedMysqlTransaction } from "../lib/mysqlHelpers";
 import {
   createOwnerEntryNotificationsBestEffort,
   publishOwnerEntryNotifications,
@@ -70,7 +71,7 @@ async function redactDeletedEntryReceipts(
     .set({ sourceEntry: DELETED_RECEIPT_SOURCE })
     .where(and(
       eq(ledgerRequestReceiptsTable.businessId, businessId),
-      inArray(sql`${ledgerRequestReceiptsTable.sourceEntry}->>'id'`, entryIds),
+      inArray(sql`JSON_UNQUOTE(JSON_EXTRACT(${ledgerRequestReceiptsTable.sourceEntry}, '$.id'))`, entryIds),
     ));
 }
 
@@ -83,23 +84,33 @@ async function actorCanWrite(tx: EntryTransaction, role: string, userId: string,
   // transaction as the receipt lookup and ledger writes.
   if (!isUuid(userId)) return true;
   const [user] = await tx.select({ role: appUsersTable.role, status: appUsersTable.status })
-    .from(appUsersTable).where(eq(appUsersTable.id, userId)).for("share").limit(1);
+    .from(appUsersTable).where(eq(appUsersTable.id, userId)).for("update").limit(1);
   if (!user || user.role !== "owner" || user.status !== "active") return false;
   const [membership] = await tx.select({ businessId: userBusinessesTable.businessId })
     .from(userBusinessesTable).where(and(eq(userBusinessesTable.userId, userId),
-      eq(userBusinessesTable.businessId, businessId))).for("share").limit(1);
+      eq(userBusinessesTable.businessId, businessId))).for("update").limit(1);
   return !!membership;
 }
 
 // Advisory lock serializes two simultaneous attempts with the same key,
-// including response-loss retries. The unique index remains the backstop.
+// including response-loss retries. Acquires GET_LOCK before BEGIN and releases
+// only after COMMIT/ROLLBACK. The unique index remains the backstop.
+async function withOptionalLockedTransaction<T>(
+  businessId: string,
+  userId: string,
+  requestId: string | undefined,
+  fn: (tx: EntryTransaction) => Promise<T>,
+): Promise<T> {
+  if (!requestId) return db.transaction(fn);
+  return withLockedMysqlTransaction(`ledger-req:${businessId}:${userId}:${requestId}`, fn);
+}
+
 async function existingRequest(tx: EntryTransaction, businessId: string, userId: string,
   requestId: string | undefined, fingerprint: string): Promise<
   { status: "new" } | { status: "replayed"; entry: ReceiptEntry } |
   { status: "conflict" } | { status: "deleted" }
 > {
   if (!requestId) return { status: "new" };
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${businessId + ":" + userId}), hashtext(${requestId}))`);
   const [receipt] = await tx.select().from(ledgerRequestReceiptsTable).where(and(
     eq(ledgerRequestReceiptsTable.businessId, businessId),
     eq(ledgerRequestReceiptsTable.actorId, userId),
@@ -283,10 +294,12 @@ router.post("/parties", async (req, res): Promise<void> => {
       : 0;
   const { currentBalance, balanceType } = fromSignedBalance(signedOpening);
 
-  const [createdParty] = await db
+  const partyId = requestedId ?? randomUUID();
+  const [insertResult] = await db
     .insert(partiesTable)
+    .ignore()
     .values({
-      ...(requestedId ? { id: requestedId } : {}),
+      id: partyId,
       businessId,
       name,
       phone: phone || "",
@@ -295,11 +308,12 @@ router.post("/parties", async (req, res): Promise<void> => {
       balanceType,
       dueDate: toDateOnlyString(dueDate ?? null),
       lastTransactionAt: signedOpening !== 0 ? new Date() : null,
-    })
-    .onConflictDoNothing({ target: partiesTable.id })
-    .returning();
+    });
 
-  let party = createdParty;
+  const wasCreated = (insertResult.affectedRows ?? 0) > 0;
+  let [party] = wasCreated
+    ? await db.select().from(partiesTable).where(eq(partiesTable.id, partyId)).limit(1)
+    : [];
   if (!party && requestedId) {
     const [existing] = await db.select().from(partiesTable).where(and(
       eq(partiesTable.id, requestedId),
@@ -317,11 +331,11 @@ router.post("/parties", async (req, res): Promise<void> => {
     return;
   }
 
-  if (createdParty) {
+  if (wasCreated) {
     broadcast(businessId, { type: 'party.created', payload: { partyId: party.id } });
   }
 
-  res.status(createdParty ? 201 : 200).json(
+  res.status(wasCreated ? 201 : 200).json(
     CreatePartyResponse.parse({
       ...party,
       currentBalance: Number(party.currentBalance),
@@ -392,14 +406,18 @@ router.patch("/parties/:partyId", async (req, res): Promise<void> => {
     if (!(await actorCanWrite(tx, role, userId, businessId, params.data.partyId))) {
       return { status: 'denied' } as const;
     }
-    const [party] = await tx.update(partiesTable).set({
+    await tx.update(partiesTable).set({
       ...(name !== undefined ? { name: name.trim() } : {}),
       ...(phone !== undefined ? { phone: phone.trim() } : {}),
       ...(dueDate !== undefined ? { dueDate: toDateOnlyString(dueDate) } : {}),
     }).where(and(
       eq(partiesTable.id, params.data.partyId),
       eq(partiesTable.businessId, businessId),
-    )).returning();
+    ));
+    const [party] = await tx.select().from(partiesTable).where(and(
+      eq(partiesTable.id, params.data.partyId),
+      eq(partiesTable.businessId, businessId),
+    )).limit(1);
     return party ? { status: 'updated', party } as const : { status: 'missing' } as const;
   });
 
@@ -570,7 +588,7 @@ router.post(
 
       const now = new Date();
 
-      const result = await db.transaction(async (tx) => {
+      const result = await withOptionalLockedTransaction(businessId, userId, clientRequestId, async (tx) => {
         if (!(await actorCanWrite(tx, role, userId, businessId, party.id, transferPartyId))) return { status: "denied" } as const;
         const receipt = await existingRequest(tx, businessId, userId, clientRequestId, fingerprint);
         if (receipt.status !== "new") return receipt;
@@ -584,9 +602,13 @@ router.post(
         if (source.role !== destination.role) return { status: "role_mismatch" } as const;
         // Insert both entries first (without linkedEntryId — we don't know the
         // counter ID yet when inserting the primary entry).
-        [primaryEntry] = await tx
+        const primaryId = randomUUID();
+        const counterId = randomUUID();
+        const entryCreatedAt = entryDateValue ? new Date(`${entryDateValue}T00:00:00.000Z`) : now;
+        await tx
           .insert(ledgerEntriesTable)
           .values({
+            id: primaryId,
             partyId: party.id,
             createdByUserId: isUuid(userId) ? userId : null,
             type,
@@ -594,37 +616,39 @@ router.post(
             description: primaryDesc,
             billReference: billReference ?? null,
             billImage: billImage ?? null,
-            ...(entryDateValue ? { createdAt: new Date(`${entryDateValue}T00:00:00.000Z`) } : {}),
+            createdAt: entryCreatedAt,
             dueDate: toDateOnlyString(dueDate ?? null),
             isTransfer: true,
             transferPartyId,
-          })
-          .returning();
+          });
 
-        [counterEntry] = await tx
+        await tx
           .insert(ledgerEntriesTable)
           .values({
+            id: counterId,
             partyId: transferPartyId,
             createdByUserId: isUuid(userId) ? userId : null,
             type: counterType,
             amount: amount.toFixed(2),
             description: counterDesc,
-            ...(entryDateValue ? { createdAt: new Date(`${entryDateValue}T00:00:00.000Z`) } : {}),
+            createdAt: entryCreatedAt,
             dueDate: toDateOnlyString(dueDate ?? null),
             isTransfer: true,
             transferPartyId: party.id,
-          })
-          .returning();
+          });
 
         // Cross-link both entries now that both IDs are known.
         await tx
           .update(ledgerEntriesTable)
-          .set({ linkedEntryId: counterEntry!.id })
-          .where(eq(ledgerEntriesTable.id, primaryEntry!.id));
+          .set({ linkedEntryId: counterId })
+          .where(eq(ledgerEntriesTable.id, primaryId));
         await tx
           .update(ledgerEntriesTable)
-          .set({ linkedEntryId: primaryEntry!.id })
-          .where(eq(ledgerEntriesTable.id, counterEntry!.id));
+          .set({ linkedEntryId: primaryId })
+          .where(eq(ledgerEntriesTable.id, counterId));
+
+        [primaryEntry] = await tx.select().from(ledgerEntriesTable).where(eq(ledgerEntriesTable.id, primaryId)).limit(1);
+        [counterEntry] = await tx.select().from(ledgerEntriesTable).where(eq(ledgerEntriesTable.id, counterId)).limit(1);
 
         // Update party A balance
         const partyASigned = toSignedBalance(source);
@@ -695,7 +719,7 @@ router.post(
     }
 
     // ── NORMAL MODE ───────────────────────────────────────────────────────────
-    const result = await db.transaction(async (tx) => {
+    const result = await withOptionalLockedTransaction(businessId, userId, clientRequestId, async (tx) => {
     if (!(await actorCanWrite(tx, role, userId, businessId, party.id))) return { status: "denied" } as const;
     const receipt = await existingRequest(tx, businessId, userId, clientRequestId, fingerprint);
     if (receipt.status !== "new") return receipt;
@@ -709,10 +733,11 @@ router.post(
     const { currentBalance, balanceType } = fromSignedBalance(nextSigned);
 
     const now = new Date();
-
-    const [saved] = await tx
+    const savedId = randomUUID();
+    await tx
       .insert(ledgerEntriesTable)
       .values({
+        id: savedId,
         partyId: party.id,
         createdByUserId: isUuid(userId) ? userId : null,
         type,
@@ -720,10 +745,10 @@ router.post(
         description: description ?? "",
         billReference: billReference ?? null,
         billImage: billImage ?? null,
-        ...(entryDateValue ? { createdAt: new Date(`${entryDateValue}T00:00:00.000Z`) } : {}),
+        createdAt: entryDateValue ? new Date(`${entryDateValue}T00:00:00.000Z`) : now,
         dueDate: toDateOnlyString(dueDate ?? null),
-      })
-      .returning();
+      });
+    const [saved] = await tx.select().from(ledgerEntriesTable).where(eq(ledgerEntriesTable.id, savedId)).limit(1);
 
     await tx
       .update(partiesTable)
@@ -965,7 +990,9 @@ router.patch(
 
       let counterId = currentCounter?.id ?? null;
       if (desiredIsTransfer && !currentEntry.isTransfer && nextTarget && desiredTransferPartyId) {
-        const [createdCounter] = await tx.insert(ledgerEntriesTable).values({
+        const newCounterId = randomUUID();
+        await tx.insert(ledgerEntriesTable).values({
+          id: newCounterId,
           partyId: desiredTransferPartyId,
           createdByUserId: isUuid(userId) ? userId : null,
           type: counterType,
@@ -976,9 +1003,8 @@ router.patch(
           isTransfer: true,
           transferPartyId: currentParty.id,
           linkedEntryId: currentEntry.id,
-        }).returning();
-        if (!createdCounter) return { status: "missing" } as const;
-        counterId = createdCounter.id;
+        });
+        counterId = newCounterId;
       } else if (desiredIsTransfer && currentCounter && nextTarget && desiredTransferPartyId) {
         await tx.update(ledgerEntriesTable).set({
           partyId: desiredTransferPartyId,
@@ -993,7 +1019,7 @@ router.patch(
         }).where(eq(ledgerEntriesTable.id, currentCounter.id));
       }
 
-      const [saved] = await tx.update(ledgerEntriesTable).set({
+      await tx.update(ledgerEntriesTable).set({
         amount: amountText,
         type,
         description,
@@ -1007,7 +1033,11 @@ router.patch(
       }).where(and(
         eq(ledgerEntriesTable.id, currentEntry.id),
         eq(ledgerEntriesTable.partyId, currentParty.id),
-      )).returning();
+      ));
+      const [saved] = await tx.select().from(ledgerEntriesTable).where(and(
+        eq(ledgerEntriesTable.id, currentEntry.id),
+        eq(ledgerEntriesTable.partyId, currentParty.id),
+      )).limit(1);
       if (!saved) return { status: "missing" } as const;
 
       if (currentCounter && !desiredIsTransfer) {
@@ -1384,7 +1414,7 @@ router.delete("/parties/:partyId", async (req, res): Promise<void> => {
       id: appUsersTable.id,
       adjustmentPartyIds: appUsersTable.adjustmentPartyIds,
     }).from(appUsersTable).where(
-      sql`${appUsersTable.adjustmentPartyIds} @> ${JSON.stringify([party.id])}::jsonb`,
+      sql`JSON_CONTAINS(${appUsersTable.adjustmentPartyIds}, JSON_QUOTE(${party.id}))`,
     );
     for (const user of affectedUsers) {
       await tx.update(appUsersTable).set({
@@ -1393,8 +1423,8 @@ router.delete("/parties/:partyId", async (req, res): Promise<void> => {
     }
 
     const affectedInvites = await tx.select().from(workerInvitesTable).where(or(
-      sql`${workerInvitesTable.partyIds} @> ${JSON.stringify([party.id])}::jsonb`,
-      sql`${workerInvitesTable.adjustmentPartyIds} @> ${JSON.stringify([party.id])}::jsonb`,
+      sql`JSON_CONTAINS(${workerInvitesTable.partyIds}, JSON_QUOTE(${party.id}))`,
+      sql`JSON_CONTAINS(${workerInvitesTable.adjustmentPartyIds}, JSON_QUOTE(${party.id}))`,
     ));
     for (const invite of affectedInvites) {
       await tx.update(workerInvitesTable).set({

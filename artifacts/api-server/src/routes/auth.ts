@@ -8,7 +8,7 @@
  */
 import { Router, type IRouter, type Request, type Response } from "express";
 import { eq, and, gt, inArray, lt } from "drizzle-orm";
-import { createHmac, randomInt } from "node:crypto";
+import { createHmac, randomInt, randomUUID } from "node:crypto";
 import jwt from "jsonwebtoken";
 import rateLimit from "express-rate-limit";
 import { supabaseProjectUrl } from "../../../../config/public-auth.json";
@@ -46,6 +46,7 @@ import { normalizeBdPhone } from "../lib/bdPhone";
 import { normalizeOtpCode, OTP_VALIDITY_MS } from "../lib/otp";
 import { verifyFirebaseIdToken } from "../lib/firebaseAuth";
 import { PostgresRateLimitStore } from "../lib/postgresRateLimitStore";
+import { isDuplicateKeyError } from "../lib/mysqlHelpers";
 import {
   getNormalizedOtpPhoneRateLimitKey,
   getVerifiedOtpIpRateLimitKey,
@@ -428,16 +429,17 @@ router.post(
 
     let recordId: string;
     try {
-      const [record] = await db.transaction(async (tx) => {
+      const nextId = randomUUID();
+      await db.transaction(async (tx) => {
         await tx.delete(otpCodesTable).where(eq(otpCodesTable.phone, normalized));
-        return tx.insert(otpCodesTable).values({
+        await tx.insert(otpCodesTable).values({
+          id: nextId,
           phone: normalized,
           code: otpDigest(normalized, code),
           expiresAt: new Date(Date.now() + OTP_VALIDITY_MS),
-        }).returning({ id: otpCodesTable.id });
+        });
       });
-      if (!record?.id) throw new Error("otp_record_not_returned");
-      recordId = record.id;
+      recordId = nextId;
     } catch (error) {
       req.log.error({
         stage: "otp_persist",
@@ -584,11 +586,11 @@ router.post(
     const completed = await db.transaction(async (tx) => {
       // Consumption and session bookkeeping commit together; rollback leaves
       // the OTP usable. Concurrent verification still permits only one winner.
-      const [consumed] = await tx.delete(otpCodesTable).where(and(
+      const [deleteResult] = await tx.delete(otpCodesTable).where(and(
         eq(otpCodesTable.id, record.id),
         gt(otpCodesTable.expiresAt, new Date()),
-      )).returning({ id: otpCodesTable.id });
-      if (!consumed) return false;
+      ));
+      if (!deleteResult.affectedRows) return false;
       await tx.update(appUsersTable).set({ lastLogin: new Date() })
         .where(eq(appUsersTable.id, user.id));
       await tx.insert(userLoginEventsTable).values({
@@ -683,16 +685,17 @@ router.post(
     const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
     let recordId: string;
     try {
-      const [record] = await db.transaction(async (tx) => {
+      const nextId = randomUUID();
+      await db.transaction(async (tx) => {
         await tx.delete(otpCodesTable).where(eq(otpCodesTable.phone, normalized));
-        return tx.insert(otpCodesTable).values({
+        await tx.insert(otpCodesTable).values({
+          id: nextId,
           phone: normalized,
           code: otpDigest(normalized, code),
           expiresAt: new Date(Date.now() + OTP_VALIDITY_MS),
-        }).returning({ id: otpCodesTable.id });
+        });
       });
-      if (!record?.id) throw new Error("otp_record_not_returned");
-      recordId = record.id;
+      recordId = nextId;
     } catch {
       res.status(503).json({ error: "Could not prepare a verification code." });
       return;
@@ -750,16 +753,17 @@ router.post(
           .from(appUsersTable).where(eq(appUsersTable.phone, normalized)).limit(1);
         if (linkedUser && linkedUser.id !== auth.userId) return "phone_in_use" as const;
 
-        const [updated] = await tx.update(appUsersTable)
+        const [existingOwner] = await tx.select({ id: appUsersTable.id })
+          .from(appUsersTable).where(eq(appUsersTable.id, auth.userId)).limit(1);
+        if (!existingOwner) return "account_missing" as const;
+
+        await tx.update(appUsersTable)
           .set({ phone: normalized })
-          .where(eq(appUsersTable.id, auth.userId))
-          .returning({ id: appUsersTable.id });
-        if (!updated) return "account_missing" as const;
+          .where(eq(appUsersTable.id, auth.userId));
 
         const [consumed] = await tx.delete(otpCodesTable)
-          .where(and(eq(otpCodesTable.id, otp.id), gt(otpCodesTable.expiresAt, new Date())))
-          .returning({ id: otpCodesTable.id });
-        if (!consumed) return "invalid" as const;
+          .where(and(eq(otpCodesTable.id, otp.id), gt(otpCodesTable.expiresAt, new Date())));
+        if (!consumed.affectedRows) return "invalid" as const;
         return "linked" as const;
       });
 
@@ -780,9 +784,7 @@ router.post(
       }
       res.json({ success: true, phone: normalized });
     } catch (error) {
-      const databaseCode = (error as { code?: string; cause?: { code?: string } })?.code
-        ?? (error as { cause?: { code?: string } })?.cause?.code;
-      if (databaseCode === "23505") {
+      if (isDuplicateKeyError(error)) {
         res.status(409).json({ error: "This phone number is already linked to another account." });
         return;
       }
@@ -865,11 +867,11 @@ router.post("/auth/presence", requireAuth, async (req: Request, res: Response): 
         .from(appUsersTable).where(eq(appUsersTable.id, auth.userId)).limit(1))[0]?.uid}`
     : `phone:${(await db.select({ version: appUsersTable.phoneSessionVersion })
       .from(appUsersTable).where(eq(appUsersTable.id, auth.userId)).limit(1))[0]?.version}`;
+  const now = new Date();
   await db.insert(userPresenceTable).values({
-    userId: auth.userId, sessionId, lastSeenAt: new Date(),
-  }).onConflictDoUpdate({
-    target: [userPresenceTable.userId, userPresenceTable.sessionId],
-    set: { lastSeenAt: new Date() },
+    userId: auth.userId, sessionId, lastSeenAt: now,
+  }).onDuplicateKeyUpdate({
+    set: { lastSeenAt: now },
   });
   await db.delete(userPresenceTable).where(lt(userPresenceTable.lastSeenAt,
     new Date(Date.now() - 24 * 60 * 60_000)));

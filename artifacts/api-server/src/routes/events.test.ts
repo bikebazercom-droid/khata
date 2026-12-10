@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import express from "express";
 import { createServer, type Server } from "node:http";
 import request from "supertest";
@@ -56,15 +57,16 @@ describe("staff live ledger updates", () => {
   app.get("/settings", (_req, res) => { res.json({ secret: true }); });
 
   beforeAll(async () => {
-    const [business] = await db.insert(businessesTable).values({ name: "Live staff book" }).returning();
-    businessId = business!.id;
-    const [staff] = await db.insert(appUsersTable).values({ businessId, role: "staff" }).returning();
-    staffId = staff!.id;
-    const parties = await db.insert(partiesTable).values([
-      { name: "Assigned live party", role: "CUSTOMER", businessId, phone: "" },
-      { name: "Unassigned live party", role: "CUSTOMER", businessId, phone: "" },
-    ]).returning();
-    assignedId = parties[0]!.id; privateId = parties[1]!.id;
+    businessId = randomUUID();
+    await db.insert(businessesTable).values({ id: businessId, name: "Live staff book" });
+    staffId = randomUUID();
+    await db.insert(appUsersTable).values({ id: staffId, businessId, role: "staff" });
+    assignedId = randomUUID();
+    privateId = randomUUID();
+    await db.insert(partiesTable).values([
+      { id: assignedId, name: "Assigned live party", role: "CUSTOMER", businessId, phone: "" },
+      { id: privateId, name: "Unassigned live party", role: "CUSTOMER", businessId, phone: "" },
+    ]);
     await db.insert(workerPartyAssignmentsTable).values({ userId: staffId, partyId: assignedId });
     server = createServer(app);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

@@ -1,33 +1,36 @@
-import { pgTable, text, uuid, timestamp, jsonb, pgEnum, primaryKey, uniqueIndex } from "drizzle-orm/pg-core";
-import { sql } from "drizzle-orm";
+import { mysqlTable, varchar, datetime, json, mysqlEnum, primaryKey, uniqueIndex } from "drizzle-orm/mysql-core";
+import { randomUUID } from "node:crypto";
 import { businessesTable } from "./businesses";
 import { appUsersTable } from "./appUsers";
 import { partiesTable } from "./parties";
 
-export const workerInviteStatusEnum = pgEnum("worker_invite_status", ["pending", "claimed", "revoked"]);
+export const workerInviteStatusEnum = mysqlEnum("status", ["pending", "claimed", "revoked"]);
 
-export const workerInvitesTable = pgTable("worker_invites", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  businessId: uuid("business_id").notNull().references(() => businessesTable.id, { onDelete: "cascade" }),
-  email: text("email"),
-  phone: text("phone"),
-  partyIds: jsonb("party_ids").$type<string[]>().notNull().default([]),
-  adjustmentPartyIds: jsonb("adjustment_party_ids").$type<string[]>().notNull().default([]),
-  status: workerInviteStatusEnum("status").notNull().default("pending"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  claimedAt: timestamp("claimed_at", { withTimezone: true }),
-  claimedUserId: uuid("claimed_user_id").references(() => appUsersTable.id, { onDelete: "set null" }),
+export const workerInvitesTable = mysqlTable("worker_invites", {
+  id: varchar("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
+  businessId: varchar("business_id", { length: 36 }).notNull().references(() => businessesTable.id, { onDelete: "cascade" }),
+  email: varchar("email", { length: 255 }),
+  phone: varchar("phone", { length: 64 }),
+  /**
+   * Populated only while status === "pending" (normalized lowercase email / phone).
+   * MySQL UNIQUE indexes permit multiple NULLs, preserving PostgreSQL's partial-unique
+   * guarantee that at most one pending invite exists per verified identity globally.
+   */
+  pendingEmail: varchar("pending_email", { length: 255 }),
+  pendingPhone: varchar("pending_phone", { length: 64 }),
+  partyIds: json("party_ids").$type<string[]>().notNull().$defaultFn(() => []),
+  adjustmentPartyIds: json("adjustment_party_ids").$type<string[]>().notNull().$defaultFn(() => []),
+  status: mysqlEnum("status", ["pending", "claimed", "revoked"]).notNull().default("pending"),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull().$defaultFn(() => new Date()),
+  claimedAt: datetime("claimed_at", { mode: "date", fsp: 3 }),
+  claimedUserId: varchar("claimed_user_id", { length: 36 }).references(() => appUsersTable.id, { onDelete: "set null" }),
 }, (t) => [
-  uniqueIndex("worker_invites_pending_email_unique")
-    .on(sql`lower(${t.email})`)
-    .where(sql`${t.status} = 'pending' AND ${t.email} IS NOT NULL`),
-  uniqueIndex("worker_invites_pending_phone_unique")
-    .on(t.phone)
-    .where(sql`${t.status} = 'pending' AND ${t.phone} IS NOT NULL`),
+  uniqueIndex("worker_invites_pending_email_unique").on(t.pendingEmail),
+  uniqueIndex("worker_invites_pending_phone_unique").on(t.pendingPhone),
 ]);
 
-export const workerPartyAssignmentsTable = pgTable("worker_party_assignments", {
-  userId: uuid("user_id").notNull().references(() => appUsersTable.id, { onDelete: "cascade" }),
-  partyId: uuid("party_id").notNull().references(() => partiesTable.id, { onDelete: "cascade" }),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+export const workerPartyAssignmentsTable = mysqlTable("worker_party_assignments", {
+  userId: varchar("user_id", { length: 36 }).notNull().references(() => appUsersTable.id, { onDelete: "cascade" }),
+  partyId: varchar("party_id", { length: 36 }).notNull().references(() => partiesTable.id, { onDelete: "cascade" }),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull().$defaultFn(() => new Date()),
 }, (t) => [primaryKey({ columns: [t.userId, t.partyId] })]);

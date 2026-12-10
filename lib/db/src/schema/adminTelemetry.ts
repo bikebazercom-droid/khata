@@ -1,58 +1,59 @@
-import { pgTable, uuid, text, timestamp, index, primaryKey, uniqueIndex } from "drizzle-orm/pg-core";
+import { mysqlTable, varchar, text, datetime, index, primaryKey, uniqueIndex } from "drizzle-orm/mysql-core";
+import { randomUUID } from "node:crypto";
 import { appUsersTable } from "./appUsers";
 
 /** Bounded authentication audit. Only successful NEW sessions, never token refresh. */
-export const userLoginEventsTable = pgTable("user_login_events", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  userId: uuid("user_id").notNull().references(() => appUsersTable.id, { onDelete: "cascade" }),
-  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+export const userLoginEventsTable = mysqlTable("user_login_events", {
+  id: varchar("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
+  userId: varchar("user_id", { length: 36 }).notNull().references(() => appUsersTable.id, { onDelete: "cascade" }),
+  occurredAt: datetime("occurred_at", { mode: "date", fsp: 3 }).notNull().$defaultFn(() => new Date()),
   /** Null when no verified client-IP trust policy is configured. */
-  ip: text("ip"),
+  ip: varchar("ip", { length: 64 }),
   device: text("device").notNull(),
-  authMethod: text("auth_method").notNull(),
-  source: text("source").notNull(),
+  authMethod: varchar("auth_method", { length: 64 }).notNull(),
+  source: varchar("source", { length: 64 }).notNull(),
 }, (table) => [
   index("user_login_events_user_time_idx").on(table.userId, table.occurredAt),
   index("user_login_events_time_idx").on(table.occurredAt),
 ]);
 
 /** Only a foreground client can refresh this timestamp. */
-export const userPresenceTable = pgTable("user_presence", {
-  userId: uuid("user_id").notNull().references(() => appUsersTable.id, { onDelete: "cascade" }),
-  sessionId: text("session_id").notNull(),
-  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull(),
+export const userPresenceTable = mysqlTable("user_presence", {
+  userId: varchar("user_id", { length: 36 }).notNull().references(() => appUsersTable.id, { onDelete: "cascade" }),
+  sessionId: varchar("session_id", { length: 191 }).notNull(),
+  lastSeenAt: datetime("last_seen_at", { mode: "date", fsp: 3 }).notNull(),
 }, (table) => [
   primaryKey({ columns: [table.userId, table.sessionId] }),
   index("user_presence_last_seen_idx").on(table.lastSeenAt),
 ]);
 
-export const blockedIpsTable = pgTable("blocked_ips", {
-  ip: text("ip").primaryKey(),
+export const blockedIpsTable = mysqlTable("blocked_ips", {
+  ip: varchar("ip", { length: 64 }).primaryKey(),
   reason: text("reason"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull().$defaultFn(() => new Date()),
 });
 
 /** Admin-approved identities may create new accounts, but still must verify ownership. */
-export const preapprovedLoginsTable = pgTable("preapproved_logins", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  kind: text("kind").notNull(),
-  identifier: text("identifier").notNull(),
+export const preapprovedLoginsTable = mysqlTable("preapproved_logins", {
+  id: varchar("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
+  kind: varchar("kind", { length: 32 }).notNull(),
+  identifier: varchar("identifier", { length: 191 }).notNull(),
   note: text("note"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull().$defaultFn(() => new Date()),
 }, (table) => [
   uniqueIndex("preapproved_logins_kind_identifier_idx").on(table.kind, table.identifier),
 ]);
 
 /** Failed sign-in steps; never stores OTPs, tokens, or provider response bodies. */
-export const userLoginAttemptsTable = pgTable("user_login_attempts", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  identifier: text("identifier").notNull(),
-  authMethod: text("auth_method").notNull(),
-  stage: text("stage").notNull(),
-  errorCode: text("error_code").notNull(),
-  ip: text("ip"),
+export const userLoginAttemptsTable = mysqlTable("user_login_attempts", {
+  id: varchar("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
+  identifier: varchar("identifier", { length: 191 }).notNull(),
+  authMethod: varchar("auth_method", { length: 64 }).notNull(),
+  stage: varchar("stage", { length: 64 }).notNull(),
+  errorCode: varchar("error_code", { length: 128 }).notNull(),
+  ip: varchar("ip", { length: 64 }),
   device: text("device").notNull(),
-  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+  occurredAt: datetime("occurred_at", { mode: "date", fsp: 3 }).notNull().$defaultFn(() => new Date()),
 }, (table) => [
   index("user_login_attempts_time_idx").on(table.occurredAt),
   index("user_login_attempts_identifier_time_idx").on(table.identifier, table.occurredAt),

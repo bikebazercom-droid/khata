@@ -89,29 +89,20 @@ router.post("/admin/download-configs", requireAdmin as any, async (req, res) => 
     const now = new Date();
     const existing = await getConfig();
 
-    let row;
     if (existing) {
-      [row] = await db
+      await db
         .update(downloadConfigsTable)
         .set({ windowsExeUrl, updatedAt: now })
-        .where(eq(downloadConfigsTable.id, existing.id))
-        .returning({
-          windowsExeUrl: downloadConfigsTable.windowsExeUrl,
-          updatedAt: downloadConfigsTable.updatedAt,
-        });
+        .where(eq(downloadConfigsTable.id, existing.id));
     } else {
-      [row] = await db
+      await db
         .insert(downloadConfigsTable)
-        .values({ windowsExeUrl, updatedAt: now })
-        .returning({
-          windowsExeUrl: downloadConfigsTable.windowsExeUrl,
-          updatedAt: downloadConfigsTable.updatedAt,
-        });
+        .values({ windowsExeUrl, updatedAt: now });
     }
 
     res.json({
-      windowsExeUrl: row?.windowsExeUrl ?? windowsExeUrl,
-      updatedAt: row?.updatedAt ?? now,
+      windowsExeUrl,
+      updatedAt: now,
     });
   } catch (err) {
     logger.error({ err }, "admin/download-configs POST error");

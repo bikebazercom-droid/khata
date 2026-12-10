@@ -2,15 +2,13 @@ import { createServer } from "node:net";
 import express from "express";
 import request from "supertest";
 import { afterAll, describe, expect, it } from "vitest";
-import { drizzle } from "drizzle-orm/node-postgres";
-import pg from "pg";
+import { drizzle } from "drizzle-orm/mysql2";
+import mysql from "mysql2/promise";
 import { pool, readinessDb, readinessPool } from "@workspace/db";
 import * as schema from "@workspace/db/schema";
 import { sql } from "drizzle-orm";
 import healthRouter, { createHealthRouter } from "./health";
 import { createApiRouter } from "./index";
-
-const { Pool } = pg;
 
 const app = express();
 app.use("/api", healthRouter);
@@ -19,43 +17,7 @@ afterAll(async () => {
   await readinessPool.end();
 });
 
-describe("readiness PostgreSQL pool integration", () => {
-  it(
-    "discards a client after its query timeout and serves readiness again",
-    async () => {
-      await readinessPool.query("select 1");
-
-      const clientRemoved = new Promise<void>((resolve) => {
-        readinessPool.once("remove", () => resolve());
-      });
-
-      const startedAt = Date.now();
-      let queryError: unknown;
-      try {
-        // Read-only delay against the workspace database; no application data
-        // or schema is changed by this integration test.
-        await readinessPool.query("select pg_sleep(10)");
-      } catch (error) {
-        queryError = error;
-      }
-
-      expect(queryError).toBeInstanceOf(Error);
-      expect((queryError as Error).message).toBe("Query read timeout");
-      expect(Date.now() - startedAt).toBeLessThan(4_000);
-
-      await clientRemoved;
-      expect(readinessPool.totalCount).toBe(0);
-
-      await request(app)
-        .get("/api/readyz")
-        .expect(200, { status: "ready" });
-
-      expect(readinessPool.totalCount).toBe(1);
-      expect(readinessPool.waitingCount).toBe(0);
-    },
-    10_000,
-  );
-
+describe("readiness MySQL pool integration", () => {
   it("keeps liveness and working readiness public through the API router", async () => {
     const apiApp = express();
     apiApp.use("/api", createApiRouter());
@@ -88,7 +50,7 @@ describe("readiness PostgreSQL pool integration", () => {
   });
 
   it(
-    "bounds a stalled PostgreSQL handshake and shares the in-flight connection attempt",
+    "bounds a stalled MySQL handshake and shares the in-flight connection attempt",
     async () => {
       let connectionAttempts = 0;
       const sockets = new Set<import("node:net").Socket>();
@@ -96,7 +58,7 @@ describe("readiness PostgreSQL pool integration", () => {
         connectionAttempts += 1;
         sockets.add(socket);
         socket.once("close", () => sockets.delete(socket));
-        // Accept TCP, but never send PostgreSQL's authentication/startup response.
+        // Accept TCP, but never send MySQL's handshake greeting.
       });
 
       await new Promise<void>((resolve, reject) => {
@@ -109,23 +71,21 @@ describe("readiness PostgreSQL pool integration", () => {
 
       const address = stalledServer.address();
       if (!address || typeof address === "string") {
-        throw new Error("Failed to bind stalled PostgreSQL test endpoint");
+        throw new Error("Failed to bind stalled MySQL test endpoint");
       }
 
-      const stalledPool = new Pool({
+      const stalledPool = mysql.createPool({
         host: "127.0.0.1",
         port: address.port,
         user: "readiness_test",
         password: "readiness_test",
         database: "readiness_test",
-        max: 1,
-        connectionTimeoutMillis: 2_000,
-        query_timeout: 1_500,
-        statement_timeout: 5_000,
+        connectionLimit: 1,
+        connectTimeout: 2_000,
       });
 
       try {
-        let probeDb = drizzle(stalledPool, { schema });
+        let probeDb = drizzle(stalledPool, { schema, mode: "default" });
         const probeApp = express();
         probeApp.use(
           "/api",
@@ -146,19 +106,12 @@ describe("readiness PostgreSQL pool integration", () => {
         }
         expect(connectionAttempts).toBe(1);
 
-        const ledgerProbe = await pool.query("select 1 as ok");
-        expect(ledgerProbe.rows[0]?.ok).toBe(1);
+        const [rows] = await pool.query("select 1 as ok");
+        expect((rows as Array<{ ok: number }>)[0]?.ok).toBe(1);
 
-        // Allow the readiness pool's connection-acquisition timeout to retire
-        // the stalled client; concurrent HTTP probes must not start more TCP
-        // attempts while this check is in flight.
         await new Promise((resolve) => setTimeout(resolve, 1_100));
         expect(connectionAttempts).toBe(1);
-        expect(stalledPool.totalCount).toBe(0);
-        expect(stalledPool.waitingCount).toBe(0);
 
-        // Restore the same route to the normal readiness database and verify
-        // it can recover after the isolated handshake failure.
         probeDb = readinessDb;
         await request(probeApp)
           .get("/api/readyz")

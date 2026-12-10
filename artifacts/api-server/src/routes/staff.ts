@@ -5,6 +5,7 @@
  * customer-accounting domain.
  */
 
+import { randomUUID } from "node:crypto";
 import { Router, type IRouter } from "express";
 import { asc, desc, eq, and, gte, lte, max } from "drizzle-orm";
 import {
@@ -52,11 +53,15 @@ router.post("/staff/personnel", async (req, res): Promise<void> => {
     .where(eq(staffPersonnelTable.businessId, businessId));
 
   const nextOrder = (maxOrder ?? -1) + 1;
-
-  const [row] = await db
+  const id = randomUUID();
+  await db
     .insert(staffPersonnelTable)
-    .values({ businessId, name, queueOrder: nextOrder })
-    .returning();
+    .values({ id, businessId, name, queueOrder: nextOrder });
+  const [row] = await db
+    .select()
+    .from(staffPersonnelTable)
+    .where(eq(staffPersonnelTable.id, id))
+    .limit(1);
 
   res.status(201).json(row);
 });
@@ -139,7 +144,7 @@ router.patch("/staff/logs/:id", async (req, res): Promise<void> => {
     return;
   }
 
-  const [updated] = await db
+  await db
     .update(staffDeploymentLogsTable)
     .set({ destination })
     .where(
@@ -147,8 +152,17 @@ router.patch("/staff/logs/:id", async (req, res): Promise<void> => {
         eq(staffDeploymentLogsTable.id, req.params.id),
         eq(staffDeploymentLogsTable.businessId, businessId),
       ),
+    );
+  const [updated] = await db
+    .select()
+    .from(staffDeploymentLogsTable)
+    .where(
+      and(
+        eq(staffDeploymentLogsTable.id, req.params.id),
+        eq(staffDeploymentLogsTable.businessId, businessId),
+      ),
     )
-    .returning();
+    .limit(1);
 
   if (!updated) {
     res.status(404).json({ error: "Log entry not found" });
@@ -228,10 +242,15 @@ router.post("/staff/destinations", async (req, res): Promise<void> => {
     return;
   }
 
-  const [row] = await db
+  const id = randomUUID();
+  await db
     .insert(staffDestinationsTable)
-    .values({ businessId, name })
-    .returning();
+    .values({ id, businessId, name });
+  const [row] = await db
+    .select()
+    .from(staffDestinationsTable)
+    .where(eq(staffDestinationsTable.id, id))
+    .limit(1);
 
   res.status(201).json(row);
 });

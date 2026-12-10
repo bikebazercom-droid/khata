@@ -6,13 +6,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { PageMeta } from '@/components/layout/page-meta';
 import { SiteFooter } from '@/components/layout/site-footer';
 import {
+  beginGoogleSignIn,
   exchangeFirebaseIdToken,
   exchangeGoogleIdTokenForFirebaseIdToken,
+  finishGoogleRedirect,
+  isFirebaseConfigured,
 } from '@/lib/firebaseClient';
-import {
-  beginSupabaseGoogleSignIn,
-  ensureSupabaseAppSession,
-} from '@/lib/supabaseAuth';
 import {
   NATIVE_GOOGLE_AUTH_ERROR_EVENT,
   NATIVE_GOOGLE_ID_TOKEN_EVENT,
@@ -93,8 +92,7 @@ function GoogleSignIn() {
   const queryClient = useQueryClient();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const webGoogleUnavailable = !isInsideNativeWebView() &&
-    import.meta.env.VITE_SUPABASE_GOOGLE_CONFIG_ERROR === 'invalid-public-key';
+  const webGoogleUnavailable = !isInsideNativeWebView() && !isFirebaseConfigured();
 
   const completeFirebaseSignIn = useCallback(async (firebaseIdToken: string) => {
     await exchangeFirebaseIdToken(firebaseIdToken);
@@ -104,25 +102,23 @@ function GoogleSignIn() {
   }, [queryClient, setLocation]);
 
   useEffect(() => {
-    if (isInsideNativeWebView()) return;
+    if (isInsideNativeWebView() || !isFirebaseConfigured()) return;
     let active = true;
-    void ensureSupabaseAppSession()
-      .then(async (hasSession) => {
-        if (!hasSession) return;
-        if (!active) return;
+    void finishGoogleRedirect()
+      .then(async (credential) => {
+        if (!credential || !active) return;
         setLoading(true);
-        const me = await fetchMe();
-        queryClient.setQueryData(authMeQueryKey(), me);
-        setLocation(me.role === 'owner' ? '/dashboard' : '/');
+        const firebaseIdToken = await credential.user.getIdToken();
+        await completeFirebaseSignIn(firebaseIdToken);
       })
       .catch((err: unknown) => {
-        if (active && err instanceof Error && err.message !== 'Supabase Google sign-in is not configured.') {
+        if (active && err instanceof Error) {
           setError(err.message);
         }
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [queryClient, setLocation]);
+  }, [completeFirebaseSignIn]);
 
   useEffect(() => {
     let active = true;
@@ -166,9 +162,15 @@ function GoogleSignIn() {
     }
     setLoading(true);
     try {
-      await beginSupabaseGoogleSignIn();
+      const credential = await beginGoogleSignIn();
+      if (credential) {
+        await completeFirebaseSignIn(await credential.user.getIdToken());
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google sign-in failed.');
+      const code = (err as { code?: string })?.code;
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        setError(err instanceof Error ? err.message : 'Google sign-in failed.');
+      }
     } finally {
       setLoading(false);
     }

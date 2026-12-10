@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import express, { type Request, type Response, type NextFunction } from "express";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -40,25 +41,26 @@ describe("owner worker invitation authorization", () => {
   const pendingEmail = `pending-${Date.now()}@example.test`;
 
   beforeAll(async () => {
-    const [business, otherBusiness] = await db.insert(businessesTable)
-      .values([{ name: "Owner invite test" }, { name: "Other business" }]).returning();
-    businessId = business!.id;
-    otherBusinessId = otherBusiness!.id;
-    const [party, otherParty] = await db.insert(partiesTable).values([
-      { businessId, name: "Assigned", phone: "", role: "CUSTOMER" },
-      { businessId: otherBusinessId, name: "Foreign", phone: "", role: "CUSTOMER" },
-    ]).returning();
-    partyId = party!.id;
-    otherPartyId = otherParty!.id;
-    const [staff] = await db.insert(appUsersTable).values({
+    businessId = randomUUID();
+    otherBusinessId = randomUUID();
+    await db.insert(businessesTable)
+      .values([{ id: businessId, name: "Owner invite test" }, { id: otherBusinessId, name: "Other business" }]);
+    partyId = randomUUID();
+    otherPartyId = randomUUID();
+    await db.insert(partiesTable).values([
+      { id: partyId, businessId, name: "Assigned", phone: "", role: "CUSTOMER" },
+      { id: otherPartyId, businessId: otherBusinessId, name: "Foreign", phone: "", role: "CUSTOMER" },
+    ]);
+    staffId = randomUUID();
+    await db.insert(appUsersTable).values({
+      id: staffId,
       firebaseUid: `owner-activity-staff-${Date.now()}`,
       verifiedEmail: `activity-staff-${Date.now()}@example.test`,
       businessId,
       role: "staff",
       lastLogin: new Date("2025-01-02T03:04:05Z"),
       lastLogout: new Date("2025-01-03T03:04:05Z"),
-    }).returning();
-    staffId = staff!.id;
+    });
     await db.insert(workerPartyAssignmentsTable).values([
       { userId: staffId, partyId },
       { userId: staffId, partyId: otherPartyId },
@@ -69,13 +71,16 @@ describe("owner worker invitation authorization", () => {
       { partyId, createdByUserId: staffId, type: "YOU_GOT", amount: "2.00", description: "Transfer entry", isTransfer: true },
       { partyId: otherPartyId, createdByUserId: staffId, type: "YOU_GOT", amount: "3.00", description: "Other business entry" },
     ]);
-    const [invite] = await db.insert(workerInvitesTable).values({
-      businessId, email: pendingEmail, partyIds: [partyId],
-    }).returning();
-    inviteId = invite!.id;
+    inviteId = randomUUID();
+    await db.insert(workerInvitesTable).values({
+      id: inviteId,
+      businessId, email: pendingEmail, pendingEmail, partyIds: [partyId],
+    });
+    const elsewhereEmail = `pending-elsewhere-${Date.now()}@example.test`;
     await db.insert(workerInvitesTable).values({
       businessId: otherBusinessId,
-      email: `pending-elsewhere-${Date.now()}@example.test`,
+      email: elsewhereEmail,
+      pendingEmail: elsewhereEmail,
     });
     await db.insert(appUsersTable).values({
       firebaseUid: `owner-invite-test-${Date.now()}`,
@@ -176,12 +181,16 @@ describe("owner worker invitation authorization", () => {
 
   it("rejects a pending email invitation regardless of business and fails closed when SMS is unavailable", async () => {
     const app = makeApp(businessId);
-    const otherPending = await db.insert(workerInvitesTable).values({
+    const otherPendingId = randomUUID();
+    const otherPendingEmail = `cross-business-${Date.now()}@example.test`;
+    await db.insert(workerInvitesTable).values({
+      id: otherPendingId,
       businessId: otherBusinessId,
-      email: `cross-business-${Date.now()}@example.test`,
-    }).returning();
+      email: otherPendingEmail,
+      pendingEmail: otherPendingEmail,
+    });
     const conflict = await request(app).post("/owner/workers")
-      .send({ email: otherPending[0]!.email, partyIds: [] });
+      .send({ email: otherPendingEmail, partyIds: [] });
     const phone = await request(app).post("/owner/workers")
       .send({ phone: "01712345678", partyIds: [] });
     expect(conflict.status).toBe(409);
@@ -189,7 +198,7 @@ describe("owner worker invitation authorization", () => {
     const phoneInvites = await db.select().from(workerInvitesTable)
       .where(eq(workerInvitesTable.phone, "+8801712345678"));
     expect(phoneInvites).toHaveLength(0);
-    await db.delete(workerInvitesTable).where(eq(workerInvitesTable.id, otherPending[0]!.id));
+    await db.delete(workerInvitesTable).where(eq(workerInvitesTable.id, otherPendingId));
   });
 
   it("serializes simultaneous invitation creation for a globally unique pending identity", async () => {
@@ -207,15 +216,17 @@ describe("owner worker invitation authorization", () => {
 
   it("linearizes an invite claim against revocation and records the claimant", async () => {
     const email = `claim-race-${Date.now()}@example.test`;
-    const [invite] = await db.insert(workerInvitesTable).values({
-      businessId, email, partyIds: [partyId],
-    }).returning();
+    const raceInviteId = randomUUID();
+    await db.insert(workerInvitesTable).values({
+      id: raceInviteId,
+      businessId, email, pendingEmail: email, partyIds: [partyId],
+    });
     const clerkUserId = `claim-race-${Date.now()}`;
     const [claimResult, revokeResponse] = await Promise.all([
       getOrCreateFirebaseUser(clerkUserId, email),
-      request(makeApp(businessId)).patch(`/owner/workers/${invite!.id}`).send({ status: "suspended" }),
+      request(makeApp(businessId)).patch(`/owner/workers/${raceInviteId}`).send({ status: "suspended" }),
     ]);
-    const [finalInvite] = await db.select().from(workerInvitesTable).where(eq(workerInvitesTable.id, invite!.id));
+    const [finalInvite] = await db.select().from(workerInvitesTable).where(eq(workerInvitesTable.id, raceInviteId));
     if (finalInvite!.status === "claimed") {
       expect(finalInvite!.claimedUserId).toBe(claimResult.id);
       expect(claimResult.role).toBe("staff");
@@ -234,6 +245,6 @@ describe("owner worker invitation authorization", () => {
       await db.delete(businessSettingsTable).where(eq(businessSettingsTable.businessId, claimResult.businessId));
       await db.delete(businessesTable).where(eq(businessesTable.id, claimResult.businessId));
     }
-    await db.delete(workerInvitesTable).where(eq(workerInvitesTable.id, invite!.id));
+    await db.delete(workerInvitesTable).where(eq(workerInvitesTable.id, raceInviteId));
   });
 });

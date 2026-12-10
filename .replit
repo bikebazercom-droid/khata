@@ -21,4 +21,11 @@ timeoutMs = 20000
 
 [nix]
 channel = "stable-25_05"
-packages = ["freetype", "gumbo", "harfbuzz", "jbig2dec", "jdk17", "jdk24", "libjpeg_turbo", "mupdf", "openjpeg", "swig", "xcbuild", "eas-cli", "glib"]
+packages = ["freetype", "gumbo", "harfbuzz", "jbig2dec", "jdk17", "jdk24", "libjpeg_turbo", "mupdf", "openjpeg", "swig", "xcbuild", "eas-cli", "glib", "mariadb"]
+
+[userenv]
+
+[userenv.shared]
+META_WHATSAPP_PHONE_NUMBER_ID = "1109996635074742"
+META_WHATSAPP_OTP_TEMPLATE_NAME = "hello_world"
+META_WHATSAPP_OTP_TEMPLATE_LANGUAGE = "en_US"

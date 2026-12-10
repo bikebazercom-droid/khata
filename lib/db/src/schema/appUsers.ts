@@ -1,53 +1,54 @@
-import { pgTable, text, uuid, timestamp, pgEnum, integer, primaryKey, jsonb } from "drizzle-orm/pg-core";
+import { mysqlTable, varchar, text, datetime, mysqlEnum, int, primaryKey, json } from "drizzle-orm/mysql-core";
+import { randomUUID } from "node:crypto";
 import { businessesTable } from "./businesses";
 
-export const userRoleEnum = pgEnum("user_role", ["owner", "staff"]);
-export const loginSourceEnum = pgEnum("login_source", ["play_store", "app_store", "web"]);
-export const userStatusEnum = pgEnum("user_status", ["active", "suspended"]);
+export const userRoleEnum = mysqlEnum("role", ["owner", "staff"]);
+export const loginSourceEnum = mysqlEnum("login_source", ["play_store", "app_store", "web"]);
+export const userStatusEnum = mysqlEnum("status", ["active", "suspended"]);
 
-export const appUsersTable = pgTable("app_users", {
-  id: uuid("id").primaryKey().defaultRandom(),
+export const appUsersTable = mysqlTable("app_users", {
+  id: varchar("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
   /** Historical imported identity ID; retained in the existing column, never used for authentication. */
-  legacyIdentityId: text("clerk_user_id").unique(),
+  legacyIdentityId: varchar("clerk_user_id", { length: 255 }).unique(),
   /** Firebase Auth UID linked after a verified Google sign-in. */
-  firebaseUid: text("firebase_uid").unique(),
+  firebaseUid: varchar("firebase_uid", { length: 255 }).unique(),
   /** Supabase Auth UID linked after a verified Google sign-in. */
-  supabaseUid: text("supabase_uid").unique(),
+  supabaseUid: varchar("supabase_uid", { length: 255 }).unique(),
   /** Set when signed in via custom phone OTP. Null for Google-only users. */
-  phone: text("phone").unique(),
+  phone: varchar("phone", { length: 191 }).unique(),
   /** Set only from the verified email claim returned by the active identity provider. */
-  verifiedEmail: text("verified_email"),
+  verifiedEmail: varchar("verified_email", { length: 255 }),
   /** Per-user interface language; null until the user explicitly chooses one. */
-  language: text("language"),
+  language: varchar("language", { length: 32 }),
   /** Incremented at phone logout to invalidate all previously issued JWTs. */
-  phoneSessionVersion: integer("phone_session_version").notNull().default(0),
-  businessId: uuid("business_id")
+  phoneSessionVersion: int("phone_session_version").notNull().default(0),
+  businessId: varchar("business_id", { length: 36 })
     .notNull()
     .references(() => businessesTable.id),
-  role: userRoleEnum("role").notNull().default("owner"),
-  displayName: text("display_name"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  role: mysqlEnum("role", ["owner", "staff"]).notNull().default("owner"),
+  displayName: varchar("display_name", { length: 255 }),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull().$defaultFn(() => new Date()),
   /** Which client platform the user registered from */
-  loginSource: loginSourceEnum("login_source").default("web"),
+  loginSource: mysqlEnum("login_source", ["play_store", "app_store", "web"]).default("web"),
   /** Device description e.g. "Samsung Galaxy S24" */
-  deviceMeta: text("device_meta").default(""),
+  deviceMeta: text("device_meta").$defaultFn(() => ""),
   /** Last successful login timestamp */
-  lastLogin: timestamp("last_login", { withTimezone: true }),
+  lastLogin: datetime("last_login", { mode: "date", fsp: 3 }),
   /** Last explicit sign-out recorded by an authenticated client. */
-  lastLogout: timestamp("last_logout", { withTimezone: true }),
+  lastLogout: datetime("last_logout", { mode: "date", fsp: 3 }),
   /** Admin-managed status; suspended users cannot sign in */
-  status: userStatusEnum("status").notNull().default("active"),
+  status: mysqlEnum("status", ["active", "suspended"]).notNull().default("active"),
   /** Removed staff retain their identity and audit attribution, but no access. */
-  workerAccessDeletedAt: timestamp("worker_access_deleted_at", { withTimezone: true }),
-  adjustmentPartyIds: jsonb("adjustment_party_ids").$type<string[]>().notNull().default([]),
+  workerAccessDeletedAt: datetime("worker_access_deleted_at", { mode: "date", fsp: 3 }),
+  adjustmentPartyIds: json("adjustment_party_ids").$type<string[]>().notNull().$defaultFn(() => []),
 });
 
 /** Records identity-provider sessions already counted as successful logins. */
-export const appUserLoginSessionsTable = pgTable("app_user_login_sessions", {
-  userId: uuid("user_id").notNull().references(() => appUsersTable.id, { onDelete: "cascade" }),
-  sessionId: text("session_id").notNull(),
+export const appUserLoginSessionsTable = mysqlTable("app_user_login_sessions", {
+  userId: varchar("user_id", { length: 36 }).notNull().references(() => appUsersTable.id, { onDelete: "cascade" }),
+  sessionId: varchar("session_id", { length: 191 }).notNull(),
   /** Reject unexpired identity-provider sessions after an explicit sign-out. */
-  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  revokedAt: datetime("revoked_at", { mode: "date", fsp: 3 }),
 }, (table) => [primaryKey({ columns: [table.userId, table.sessionId] })]);
 
 export type AppUser = typeof appUsersTable.$inferSelect;

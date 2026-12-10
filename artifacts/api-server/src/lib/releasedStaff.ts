@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, eq, or, sql } from "drizzle-orm";
 import {
   appUsersTable, businessesTable, businessSettingsTable, db,
@@ -36,20 +37,22 @@ export async function createPersonalBookForRemovedStaff(
     // An empty name is the existing first-book onboarding marker. A released
     // worker must choose their own company name, not inherit a default.
     const name = "";
-    const [book] = await tx.insert(businessesTable).values({ name }).returning();
-    await tx.insert(businessSettingsTable).values({ businessId: book!.id, storeName: name });
+    const bookId = randomUUID();
+    await tx.insert(businessesTable).values({ id: bookId, name });
+    await tx.insert(businessSettingsTable).values({ id: randomUUID(), businessId: bookId, storeName: name });
     await tx.delete(workerPartyAssignmentsTable).where(eq(workerPartyAssignmentsTable.userId, current.id));
     await tx.delete(userBusinessesTable).where(eq(userBusinessesTable.userId, current.id));
-    await tx.insert(userBusinessesTable).values({ userId: current.id, businessId: book!.id });
-    const [owner] = await tx.update(appUsersTable).set({
+    await tx.insert(userBusinessesTable).values({ userId: current.id, businessId: bookId });
+    await tx.update(appUsersTable).set({
       ...provider,
-      businessId: book!.id,
+      businessId: bookId,
       role: "owner",
       status: "active",
       workerAccessDeletedAt: null,
       adjustmentPartyIds: [],
       phoneSessionVersion: sql`${appUsersTable.phoneSessionVersion} + 1`,
-    }).where(eq(appUsersTable.id, current.id)).returning();
+    }).where(eq(appUsersTable.id, current.id));
+    const [owner] = await tx.select().from(appUsersTable).where(eq(appUsersTable.id, current.id)).limit(1);
     return owner!;
   });
 }

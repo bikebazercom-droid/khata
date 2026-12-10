@@ -50,23 +50,29 @@ describe("removed workers can use a separate private book after verified sign-in
   beforeEach(async () => {
     mocks.broadcast.mockClear();
     const suffix = randomUUID();
-    const [book] = await db.insert(businessesTable).values({ name: `Removal test ${suffix}` }).returning();
-    originalBook = book!.id;
+    originalBook = randomUUID();
+    await db.insert(businessesTable).values({ id: originalBook, name: `Removal test ${suffix}` });
     await db.insert(businessSettingsTable).values({ businessId: originalBook, storeName: "Employer book" });
-    const [party] = await db.insert(partiesTable).values({
-      businessId: originalBook, name: "Employer private customer", role: "CUSTOMER", phone: "",
-    }).returning();
-    partyId = party!.id;
-    const users = await db.insert(appUsersTable).values([
-      { businessId: originalBook, role: "owner", phone: `owner-${suffix}`, language: "en" },
+    partyId = randomUUID();
+    await db.insert(partiesTable).values({
+      id: partyId, businessId: originalBook, name: "Employer private customer", role: "CUSTOMER", phone: "",
+    });
+    const ownerId = randomUUID();
+    const staffId = randomUUID();
+    await db.insert(appUsersTable).values([
+      { id: ownerId, businessId: originalBook, role: "owner", phone: `owner-${suffix}`, language: "en" },
       {
+        id: staffId,
         businessId: originalBook, role: "staff", phone: `+88017${Math.floor(Math.random() * 1e8).toString().padStart(8, "0")}`,
         firebaseUid: `firebase-${suffix}`, supabaseUid: randomUUID(),
         verifiedEmail: `${suffix}@example.test`, adjustmentPartyIds: [partyId], language: "en",
       },
-    ]).returning();
-    [owner, staff] = users as [typeof owner, typeof staff];
-    await db.insert(userBusinessesTable).values(users.map((user) => ({ userId: user.id, businessId: originalBook })));
+    ]);
+    const [ownerRow] = await db.select().from(appUsersTable).where(eq(appUsersTable.id, ownerId)).limit(1);
+    const [staffRow] = await db.select().from(appUsersTable).where(eq(appUsersTable.id, staffId)).limit(1);
+    owner = ownerRow!;
+    staff = staffRow!;
+    await db.insert(userBusinessesTable).values([owner, staff].map((user) => ({ userId: user.id, businessId: originalBook })));
     await db.insert(workerPartyAssignmentsTable).values({ userId: staff.id, partyId });
     await db.insert(workerInvitesTable).values({
       businessId: originalBook, email: staff.verifiedEmail, partyIds: [partyId],

@@ -52,22 +52,23 @@ describe("first-book name onboarding", () => {
   let reservedSeedUserId: string | undefined;
 
   beforeAll(async () => {
-    await db.insert(businessesTable).values({
+    await db.insert(businessesTable).ignore().values({
       id: SEED_BUSINESS_ID,
       name: "আমার খাতা",
-    }).onConflictDoNothing();
+    });
 
     const [seedOwner] = await db.select({ id: appUsersTable.id })
       .from(appUsersTable)
       .where(eq(appUsersTable.businessId, SEED_BUSINESS_ID))
       .limit(1);
     if (!seedOwner) {
-      const [reserved] = await db.insert(appUsersTable).values({
+      reservedSeedUserId = randomUUID();
+      await db.insert(appUsersTable).values({
+        id: reservedSeedUserId,
         firebaseUid: reservedSeedClerkId,
         businessId: SEED_BUSINESS_ID,
         role: "owner",
-      }).returning({ id: appUsersTable.id });
-      reservedSeedUserId = reserved!.id;
+      });
       await db.insert(userBusinessesTable).values({
         userId: reservedSeedUserId,
         businessId: SEED_BUSINESS_ID,

@@ -18,27 +18,16 @@
  *  10. billImage set to null → 200 (allowed — means "remove photo")
  */
 
+import { randomUUID } from "node:crypto";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import express, { type Request, type Response, type NextFunction } from "express";
 import request from "supertest";
-import { drizzle } from "drizzle-orm/node-postgres";
-import pg from "pg";
-import * as schema from "@workspace/db";
-import { partiesTable, ledgerEntriesTable, businessesTable } from "@workspace/db";
+import { db as testDb, partiesTable, ledgerEntriesTable, businessesTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import partiesRouter from "./parties";
 import type { AuthenticatedRequest } from "../middlewares/requireAuth";
 
 // ─── Setup ───────────────────────────────────────────────────────────────────
-
-const { Pool } = pg;
-
-if (!process.env.DATABASE_URL) {
-  throw new Error("DATABASE_URL must be set to run integration tests");
-}
-
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-const testDb = drizzle(pool, { schema });
 
 function makeApp(businessId: string) {
   const app = express();
@@ -57,31 +46,29 @@ let businessId: string;
 let partyId: string;
 
 beforeAll(async () => {
-  const [biz] = await testDb
+  businessId = randomUUID();
+  await testDb
     .insert(businessesTable)
-    .values({ name: "BillImage Validation Test Business" })
-    .returning();
-  businessId = biz!.id;
+    .values({ id: businessId, name: "BillImage Validation Test Business" });
 
-  const [party] = await testDb
+  partyId = randomUUID();
+  await testDb
     .insert(partiesTable)
     .values({
+      id: partyId,
       businessId,
       name: "Test Party",
       phone: "",
       role: "CUSTOMER",
       currentBalance: "0.00",
       balanceType: "YOU_WILL_GET",
-    })
-    .returning();
-  partyId = party!.id;
+    });
 });
 
 afterAll(async () => {
   await testDb.delete(ledgerEntriesTable).where(eq(ledgerEntriesTable.partyId, partyId));
   await testDb.delete(partiesTable).where(eq(partiesTable.businessId, businessId));
   await testDb.delete(businessesTable).where(eq(businessesTable.id, businessId));
-  await pool.end();
 });
 
 // ─── POST tests ───────────────────────────────────────────────────────────────
@@ -181,16 +168,21 @@ describe("POST ledger-entry — billImage prefix validation", () => {
 
 describe("PATCH ledger-entry — billImage prefix validation", () => {
   async function createEntry(billImage: string | null = null) {
-    const [entry] = await testDb
+    const id = randomUUID();
+    await testDb
       .insert(ledgerEntriesTable)
       .values({
+        id,
         partyId,
         type: "YOU_GAVE",
         amount: "10.00",
         description: "patch validation test entry",
         billImage,
-      })
-      .returning();
+      });
+    const [entry] = await testDb
+      .select()
+      .from(ledgerEntriesTable)
+      .where(eq(ledgerEntriesTable.id, id));
     return entry!;
   }
 

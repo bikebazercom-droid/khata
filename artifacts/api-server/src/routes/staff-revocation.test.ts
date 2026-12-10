@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -20,30 +21,31 @@ describe("existing staff sessions after owner revocation", () => {
   let staffId: string;
 
   beforeAll(async () => {
-    const businesses = await db.insert(businessesTable).values([
-      { name: "Staff revocation test" },
-      { name: "Foreign revocation test" },
-    ]).returning();
-    businessId = businesses[0]!.id;
-    foreignBusinessId = businesses[1]!.id;
+    businessId = randomUUID();
+    foreignBusinessId = randomUUID();
+    await db.insert(businessesTable).values([
+      { id: businessId, name: "Staff revocation test" },
+      { id: foreignBusinessId, name: "Foreign revocation test" },
+    ]);
 
-    const parties = await db.insert(partiesTable).values([
-      { businessId, name: "Assigned ledger", phone: "", role: "CUSTOMER" },
-      { businessId: foreignBusinessId, name: "Foreign ledger", phone: "", role: "SUPPLIER" },
-    ]).returning();
-    partyId = parties[0]!.id;
-    foreignPartyId = parties[1]!.id;
+    partyId = randomUUID();
+    foreignPartyId = randomUUID();
+    await db.insert(partiesTable).values([
+      { id: partyId, businessId, name: "Assigned ledger", phone: "", role: "CUSTOMER" },
+      { id: foreignPartyId, businessId: foreignBusinessId, name: "Foreign ledger", phone: "", role: "SUPPLIER" },
+    ]);
 
-    const users = await db.insert(appUsersTable).values([
-      { businessId, role: "owner", firebaseUid: `revocation-owner-${crypto.randomUUID()}` },
+    ownerId = randomUUID();
+    staffId = randomUUID();
+    await db.insert(appUsersTable).values([
+      { id: ownerId, businessId, role: "owner", firebaseUid: `revocation-owner-${randomUUID()}` },
       {
+        id: staffId,
         businessId, role: "staff", status: "active",
-        firebaseUid: `revocation-staff-${crypto.randomUUID()}`,
-        verifiedEmail: `revocation-${crypto.randomUUID()}@example.test`,
+        firebaseUid: `revocation-staff-${randomUUID()}`,
+        verifiedEmail: `revocation-${randomUUID()}@example.test`,
       },
-    ]).returning();
-    ownerId = users[0]!.id;
-    staffId = users[1]!.id;
+    ]);
     await db.insert(workerPartyAssignmentsTable).values({ userId: staffId, partyId });
   });
 

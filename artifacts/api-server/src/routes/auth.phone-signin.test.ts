@@ -1,7 +1,7 @@
 import express from "express";
 import cookieParser from "cookie-parser";
 import request from "supertest";
-import { createHmac, randomInt } from "node:crypto";
+import { createHmac, randomInt, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq, inArray } from "drizzle-orm";
 import {
@@ -38,15 +38,16 @@ describe("phone OTP sign-in with the current shared account schema", () => {
   app.use(authRouter);
 
   beforeAll(async () => {
-    const [business] = await db.insert(businessesTable)
-      .values({ name: "Phone sign-in regression" }).returning();
-    businessId = business!.id;
+    businessId = randomUUID();
+    await db.insert(businessesTable)
+      .values({ id: businessId, name: "Phone sign-in regression" });
     // Phone users have no Google identity, but all shared account columns must
     // exist: the same row is read during OTP verification and session restore.
-    const [user] = await db.insert(appUsersTable).values({
+    userId = randomUUID();
+    await db.insert(appUsersTable).values({
+      id: userId,
       businessId, phone, role: "owner", firebaseUid: null, supabaseUid: null,
-    }).returning();
-    userId = user!.id;
+    });
     await db.insert(userBusinessesTable).values({ userId, businessId });
   });
 

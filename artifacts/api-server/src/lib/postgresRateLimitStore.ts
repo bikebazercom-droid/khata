@@ -30,11 +30,11 @@ function cleanupExpiredCounters(): Promise<void> {
 }
 
 /**
- * Shared PostgreSQL-backed express-rate-limit store.
+ * Shared MySQL-backed express-rate-limit store.
  * Raw IPs and phone numbers never reach the database; each key is HMACed with
  * the same server secret used by every API instance.
  */
-export class PostgresRateLimitStore implements Store {
+export class MysqlRateLimitStore implements Store {
   readonly localKeys = false;
 
   constructor(
@@ -63,6 +63,7 @@ export class PostgresRateLimitStore implements Store {
 
   async get(key: string) {
     const keyHash = this.hashKey(key);
+    const now = new Date();
     const [counter] = await db
       .select({
         totalHits: otpRateLimitCountersTable.totalHits,
@@ -72,7 +73,7 @@ export class PostgresRateLimitStore implements Store {
       .where(and(
         eq(otpRateLimitCountersTable.scope, this.scope),
         eq(otpRateLimitCountersTable.keyHash, keyHash),
-        sql`${otpRateLimitCountersTable.resetAt} > now()`,
+        gt(otpRateLimitCountersTable.resetAt, now),
       ))
       .limit(1);
 
@@ -84,42 +85,51 @@ export class PostgresRateLimitStore implements Store {
   async increment(key: string) {
     await cleanupExpiredCounters();
     const keyHash = this.hashKey(key);
-    const [counter] = await db
-      .insert(otpRateLimitCountersTable)
-      .values({
-        scope: this.scope,
-        keyHash,
-        totalHits: 1,
-        resetAt: sql`now() + (${this.windowMs} * interval '1 millisecond')`,
-      })
-      .onConflictDoUpdate({
-        target: [
-          otpRateLimitCountersTable.scope,
-          otpRateLimitCountersTable.keyHash,
-        ],
-        set: {
-          totalHits: sql`CASE
-            WHEN ${otpRateLimitCountersTable.resetAt} <= now() THEN 1
-            ELSE ${otpRateLimitCountersTable.totalHits} + 1
-          END`,
-          resetAt: sql`CASE
-            WHEN ${otpRateLimitCountersTable.resetAt} <= now()
-              THEN now() + (${this.windowMs} * interval '1 millisecond')
-            ELSE ${otpRateLimitCountersTable.resetAt}
-          END`,
-        },
-      })
-      .returning({
-        totalHits: otpRateLimitCountersTable.totalHits,
-        resetAt: otpRateLimitCountersTable.resetAt,
-      });
+    const now = new Date();
+    const nextResetAt = new Date(now.getTime() + this.windowMs);
 
-    if (!counter) throw new Error("Unable to increment OTP rate-limit counter");
-    return { totalHits: counter.totalHits, resetTime: counter.resetAt };
+    return db.transaction(async (tx) => {
+      await tx
+        .insert(otpRateLimitCountersTable)
+        .values({
+          scope: this.scope,
+          keyHash,
+          totalHits: 1,
+          resetAt: nextResetAt,
+        })
+        .onDuplicateKeyUpdate({
+          set: {
+            totalHits: sql`CASE
+              WHEN ${otpRateLimitCountersTable.resetAt} <= ${now} THEN 1
+              ELSE ${otpRateLimitCountersTable.totalHits} + 1
+            END`,
+            resetAt: sql`CASE
+              WHEN ${otpRateLimitCountersTable.resetAt} <= ${now} THEN ${nextResetAt}
+              ELSE ${otpRateLimitCountersTable.resetAt}
+            END`,
+          },
+        });
+
+      const [counter] = await tx
+        .select({
+          totalHits: otpRateLimitCountersTable.totalHits,
+          resetAt: otpRateLimitCountersTable.resetAt,
+        })
+        .from(otpRateLimitCountersTable)
+        .where(and(
+          eq(otpRateLimitCountersTable.scope, this.scope),
+          eq(otpRateLimitCountersTable.keyHash, keyHash),
+        ))
+        .limit(1);
+
+      if (!counter) throw new Error("Unable to increment OTP rate-limit counter");
+      return { totalHits: counter.totalHits, resetTime: counter.resetAt };
+    });
   }
 
   async decrement(key: string): Promise<void> {
     const keyHash = this.hashKey(key);
+    const now = new Date();
     await db
       .update(otpRateLimitCountersTable)
       .set({
@@ -129,7 +139,7 @@ export class PostgresRateLimitStore implements Store {
         eq(otpRateLimitCountersTable.scope, this.scope),
         eq(otpRateLimitCountersTable.keyHash, keyHash),
         gt(otpRateLimitCountersTable.totalHits, 0),
-        sql`${otpRateLimitCountersTable.resetAt} > now()`,
+        gt(otpRateLimitCountersTable.resetAt, now),
       ));
   }
 
@@ -149,3 +159,6 @@ export class PostgresRateLimitStore implements Store {
       .where(eq(otpRateLimitCountersTable.scope, this.scope));
   }
 }
+
+/** Backwards-compatible alias for existing imports. */
+export { MysqlRateLimitStore as PostgresRateLimitStore };

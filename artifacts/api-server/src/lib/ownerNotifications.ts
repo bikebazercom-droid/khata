@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db, appUsersTable, notificationsTable, ownerPushTokensTable, userBusinessesTable } from "@workspace/db";
 import type { Notification } from "@workspace/db";
@@ -54,19 +55,21 @@ export async function createOwnerEntryNotifications(
   const actorName = actor.displayName?.trim() || "একজন কর্মী";
   const createdAt = new Date();
 
-  return tx
-    .insert(notificationsTable)
-    .values(owners.map(({ userId }) => ({
-      businessId: input.businessId,
-      recipientUserId: userId,
-      actorUserId: input.actorUserId,
-      actorName,
-      ...singleParty,
-      entryId: input.entries.length === 1 ? input.entries[0]!.entryId : null,
-      entryCount: input.entries.length,
-      createdAt,
-    })))
-    .returning();
+  const rows: Notification[] = owners.map(({ userId }) => ({
+    id: randomUUID(),
+    businessId: input.businessId,
+    recipientUserId: userId,
+    actorUserId: input.actorUserId,
+    actorName,
+    ...singleParty,
+    entryId: input.entries.length === 1 ? input.entries[0]!.entryId : null,
+    entryCount: input.entries.length,
+    createdAt,
+    readAt: null,
+  }));
+
+  await tx.insert(notificationsTable).values(rows);
+  return rows;
 }
 
 /**

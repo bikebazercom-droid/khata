@@ -6,7 +6,6 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 
 import runtimeErrorOverlay from '@replit/vite-plugin-runtime-error-modal';
-import { publicSupabaseKeyOnly } from './vite-public-supabase';
 
 const isBuild = process.argv.includes('build');
 const rawPort = process.env.PORT;
@@ -104,7 +103,6 @@ self.addEventListener('fetch', event => {
 export default defineConfig({
   base: basePath,
   plugins: [
-    publicSupabaseKeyOnly(),
     react(),
     offlineShell(),
     tailwindcss({ optimize: false }),

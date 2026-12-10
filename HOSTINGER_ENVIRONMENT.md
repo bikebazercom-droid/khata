@@ -19,11 +19,13 @@ in Replit does not mean the same variable exists on Hostinger.
 - Runtime start command, if Hostinger asks for one:
   `node --enable-source-maps artifacts/api-server/dist/index.mjs`
 - Do not set the Entry File to `pnpm start`.
-- Set `VITE_SUPABASE_ANON_KEY` for both the build and the Node runtime. Use the
-  public anon or publishable key, not the service-role key. The web app and API
-  share the public project endpoint in `config/public-auth.json`; set
-  `VITE_SUPABASE_URL` in both environments only when overriding that endpoint.
-  Enable Google in that project and allow `https://banglakhata.com` as a redirect URL.
+- Set the public Firebase Web Auth variables (`VITE_FIREBASE_API_KEY`,
+  `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`,
+  `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, and
+  `VITE_FIREBASE_APP_ID`) for the build, and set `VITE_FIREBASE_API_KEY` in the
+  Node runtime so the API server can verify Firebase ID tokens. Enable Google
+  sign-in in Firebase Authentication and add `banglakhata.com` to Firebase
+  Console's Authorized Domains. No Supabase Auth configuration is required.
 
 ## Public phone sign-in and persistent Android sessions
 
@@ -46,9 +48,9 @@ in Replit does not mean the same variable exists on Hostinger.
 
 ## Health checks
 
-- `GET /api/healthz` confirms the API process is responding; it does not query PostgreSQL.
+- `GET /api/healthz` confirms the API process is responding; it does not query MySQL.
 - `GET /api/readyz` runs a lightweight database query. It returns HTTP 200 with
-  `{"status":"ready"}` when PostgreSQL is reachable, or HTTP 503 with
+  `{"status":"ready"}` when MySQL is reachable, or HTTP 503 with
   `{"status":"not_ready"}` otherwise. Use this route to check database readiness;
   it does not expose connection or database details.
 
@@ -59,7 +61,7 @@ in Replit does not mean the same variable exists on Hostinger.
 | `PORT` | Hostinger-provided listening port. The server exits with a clear error if it is absent or invalid. |
 | `NODE_ENV=production` | Enables production security behavior. |
 | `SERVE_FRONTENDS=true` | Serves the built web and admin apps from the API server. This is the production default unless explicitly set to `false`. |
-| `DATABASE_URL` | PostgreSQL connection string. Use a persistent/session-capable connection; Supabase transaction-pooler connections do not support this server's persistent `LISTEN`/`NOTIFY` event bus. |
+| `DATABASE_URL` | Hostinger MySQL connection string (`mysql://user:password@host:3306/database`). `MYSQL_DATABASE_URL` is also supported and takes precedence when set. |
 | `SESSION_SECRET` | Long, random server secret used for phone sessions, OTP hashing, and persistent rate limits. |
 | `ADMIN_USERNAME` | Admin-panel login name. |
 | `ADMIN_PASSWORD` | Strong, unique admin-panel password. |
@@ -78,67 +80,45 @@ requests do not require CORS; `CORS_ALLOWED_ORIGINS` is for cross-origin
 object-storage uploads and should contain only exact web origins when that
 feature is configured.
 
+## Database migrations (Hostinger MySQL)
+
 Before deploying code that requires a schema change, run
-`pnpm run db:migrate:hostinger-supabase` with `DATABASE_URL` set to the intended
-Hostinger Supabase database and `HOSTINGER_DATABASE_MIGRATION_CONFIRM=apply`.
-The command applies every pending SQL file in `supabase/migrations/` in
-filename order, records its version and SHA-256 checksum in
-`public.banglakhata_schema_migrations`, and commits each migration and its
-tracking row in one transaction. It refuses changed migration files whose
-checksums were already recorded; add a new migration instead of editing an
-applied one. Concurrent runs are serialized with a PostgreSQL advisory lock.
-The build and API startup do not apply database migrations, avoiding
-production DDL on routine builds and restarts.
+`pnpm run db:migrate:hostinger-mysql` with `MYSQL_DATABASE_URL` (or `DATABASE_URL`)
+set to the intended Hostinger MySQL database and
+`HOSTINGER_DATABASE_MIGRATION_CONFIRM=apply`.
+The command applies every pending SQL file in `mysql/migrations/` in filename
+order, records its version and SHA-256 checksum in `banglakhata_schema_migrations`,
+and serializes concurrent runs using a MySQL `GET_LOCK` advisory lock. It refuses
+changed migration files whose checksums were already recorded; add a new
+migration instead of editing an applied one. The build and API startup do not
+apply database migrations, avoiding production DDL on routine builds and restarts.
 
 Name new migration files `YYYYMMDD_NNNNNN_description.sql` and never edit a
-migration after it has been recorded as applied. On a database without the
-migration registry, all current SQL files are considered pending; review them
-before the first run. Re-running the command later skips recorded files and
-reports an error if an applied file's checksum has changed.
+migration after it has been recorded as applied.
 
 ```sh
-HOSTINGER_DATABASE_MIGRATION_CONFIRM=apply pnpm run db:migrate:hostinger-supabase
+HOSTINGER_DATABASE_MIGRATION_CONFIRM=apply pnpm run db:migrate:hostinger-mysql
 ```
 
-### OTP verification returns HTTP 500 after a Google-auth update
+### Migrating data from Supabase PostgreSQL to Hostinger MySQL
 
-Phone OTP verification reads the shared `app_users` row. Even phone-only
-accounts therefore require the `supabase_uid` column introduced in
-`supabase/migrations/20261118_000001_add_supabase_uid.sql`. SMS delivery can
-succeed while verification fails if this migration is missing.
+Two repeatable modes are supported by `pnpm run db:migrate:supabase-to-mysql`:
 
-Check the **actual database used by Hostinger's runtime `DATABASE_URL`**,
-not just the development database or another Supabase project:
+1. **phpMyAdmin SQL import (recommended when Remote MySQL is disabled):**
+   Generate a self-contained SQL dump (schema + all 24 tables + deferred transfer links):
+   `node lib/db/scripts/migrate-supabase-to-mysql.mjs --export-sql generated-artifacts/banglakhata-hostinger-mysql-migration.sql`
+   Import the `.sql` or `.sql.zip` file in Hostinger hPanel → **Databases → phpMyAdmin → Import**.
+2. **Direct over Remote MySQL:**
+   Run `MIGRATE_DATA_CONFIRM=apply pnpm run db:migrate:supabase-to-mysql -- --apply` with `HOSTINGER_DATABASE_URL` (source PostgreSQL) and `HOSTINGER_MYSQL_URL` (target MySQL). The script verifies row counts and summed party/ledger balances automatically. Disable Remote MySQL after migration finishes.
 
-```sql
-SELECT data_type, is_nullable
-FROM information_schema.columns
-WHERE table_schema = 'public'
-  AND table_name = 'app_users'
-  AND column_name = 'supabase_uid';
+After importing data into Hostinger MySQL:
+- Update Hostinger Node.js `DATABASE_URL` to `mysql://USER:PASSWORD@127.0.0.1:3306/DATABASE_NAME` (or your Hostinger MySQL host) and remove `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY`.
+- Confirm Firebase Authentication has Google Sign-In enabled and `banglakhata.com` listed under Authorized Domains.
+- Redeploy/restart the Hostinger Node.js app and verify `GET /api/readyz` returns `{"status":"ready"}`.
 
-SELECT indexname
-FROM pg_indexes
-WHERE schemaname = 'public'
-  AND tablename = 'app_users'
-  AND indexname = 'app_users_supabase_uid_unique_idx';
-```
-
-If either query returns no rows, review and apply the existing additive
-migration to that database with authorization. Do not edit the migration,
-rerun a full bootstrap, remove authentication checks, or put database
-credentials in the repository. A GitHub push/rebuild alone does not apply it.
-After the repair, request a **new OTP**: the failed verification may already
-have consumed the previous code.
-
-The migration tests include a PostgreSQL integration test. Run it only against
-a disposable local PostgreSQL instance using
-`MIGRATION_TEST_DATABASE_URL`; the test rejects non-local database hosts and
-creates/drops a uniquely named temporary database:
-
-```sh
-MIGRATION_TEST_DATABASE_URL=postgresql://localhost/postgres pnpm --filter @workspace/db run test:migrations
-```
+Realtime sync across SSE clients delivers immediately in-process and uses the
+short-lived `realtime_events` MySQL table for cross-instance fan-out (no
+PostgreSQL `LISTEN`/`NOTIFY` dependency).
 
 ## SMS OTP configuration
 
@@ -156,33 +136,11 @@ MIGRATION_TEST_DATABASE_URL=postgresql://localhost/postgres pnpm --filter @works
 - Saving the OTP setting does not send a test SMS. Confirm delivery only with an
   authorized test number and an intentional sign-in request.
 
-## Existing database schema for OTP rate limits
+## OTP rate limits
 
-The phone OTP routes use a PostgreSQL-backed rate limiter before validating the
-request body or contacting sms.net.bd. The database must contain
-`public.otp_rate_limit_counters`. If the live OTP endpoint returns HTTP 500 even
-for an empty/invalid phone request, this table or its database connection may be
-missing; that failure happens before the SMS gateway is called.
-
-For an existing Hostinger database, run the additive, repeatable SQL in either
-`exports/BanglaKhata-cPanel/database/otp-rate-limit-counters-migration.sql` or
-`exports/BanglaKhata-Core-Backend/database/otp-rate-limit-counters-migration.sql`
-against the same database used by `DATABASE_URL`.
-Both Hostinger bootstrap SQL files include this table for new installs.
-For an existing database, run only the focused migration above; do not rerun a
-full bootstrap over live ledger data. The table is available as soon as the SQL
-transaction commits, so an app restart is not normally required.
-
-Verify the table and cleanup index in that same database with:
-
-```sql
-SELECT to_regclass('public.otp_rate_limit_counters') AS rate_limit_table;
-
-SELECT indexname
-FROM pg_indexes
-WHERE schemaname = 'public'
-  AND tablename = 'otp_rate_limit_counters';
-```
+The phone OTP routes use a MySQL-backed rate limiter (`otp_rate_limit_counters`,
+created by `mysql/migrations/20261210_000001_initial_mysql_schema.sql`) before
+validating the request body or contacting sms.net.bd.
 
 ## File storage for Hostinger
 

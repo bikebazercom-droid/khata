@@ -1,61 +1,80 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({
-  callbacks: {} as Record<string, (event: unknown) => void>,
-  query: vi.fn().mockResolvedValue({}),
+const mockDb = vi.hoisted(() => ({
+  select: vi.fn(() => ({
+    from: () => ({
+      orderBy: () => ({
+        limit: async () => [],
+      }),
+      where: () => ({
+        orderBy: () => ({
+          limit: async () => [],
+        }),
+      }),
+    }),
+  })),
+  insert: vi.fn(() => ({
+    values: vi.fn(() => Promise.resolve()),
+  })),
+  delete: vi.fn(() => ({
+    where: vi.fn(() => Promise.resolve()),
+  })),
 }));
-vi.mock("@workspace/db", () => ({ pool: { query: state.query } }));
-vi.mock("./logger", () => ({
-  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
-}));
-vi.mock("pg", () => ({
-  default: {
-    Client: class {
-      connect = vi.fn().mockResolvedValue(undefined);
-      query = vi.fn().mockResolvedValue({});
-      on(name: string, handler: (event: unknown) => void) { state.callbacks[name] = handler; }
-    },
+
+vi.mock("@workspace/db", () => ({
+  db: mockDb,
+  realtimeEventsTable: {
+    id: "id",
+    businessId: "business_id",
+    publisherId: "publisher_id",
+    createdAt: "created_at",
   },
 }));
 
-afterEach(() => {
-  vi.resetModules();
-  state.query.mockReset().mockResolvedValue({});
-  state.callbacks = {};
-});
+import { broadcast, subscribe } from "./eventBus";
+import { isDuplicateKeyError } from "./mysqlHelpers";
 
-describe("committed ledger event delivery", () => {
-  it("delivers locally before NOTIFY finishes and does not echo it twice", async () => {
-    const { subscribe, broadcast } = await import("./eventBus");
-    const ready = vi.fn();
-    const handler = vi.fn();
-    const otherBook = vi.fn();
-    const stop = subscribe("book-a", handler, { ready, failed: vi.fn() });
-    const stopOther = subscribe("book-b", otherBook);
-    await vi.waitFor(() => expect(ready).toHaveBeenCalled());
-    state.query.mockReturnValue(new Promise(() => {}));
-    const event = { type: "ledger.created" as const, payload: { partyId: "source" } };
-    broadcast("book-a", event);
-    expect(handler).toHaveBeenCalledExactlyOnceWith(event);
-    expect(otherBook).not.toHaveBeenCalled();
-    const payload = state.query.mock.calls[0]![1][1];
-    state.callbacks.notification!({ payload });
-    expect(handler).toHaveBeenCalledTimes(1);
-    state.callbacks.notification!({
-      payload: JSON.stringify({ businessId: "book-a", event, publisherId: "another-process" }),
+describe("MySQL eventBus and helpers", () => {
+  it("delivers in-process events immediately to subscribers of the same business only", () => {
+    const bizAEvents: unknown[] = [];
+    const bizBEvents: unknown[] = [];
+    const readyA = vi.fn();
+    const readyB = vi.fn();
+
+    const unsubA = subscribe("biz-a", (event) => bizAEvents.push(event), {
+      ready: readyA,
+      failed: vi.fn(),
     });
-    expect(handler).toHaveBeenCalledTimes(2);
-    stop(); stopOther();
+    const unsubB = subscribe("biz-b", (event) => bizBEvents.push(event), {
+      ready: readyB,
+      failed: vi.fn(),
+    });
+
+    try {
+      expect(readyA).toHaveBeenCalledTimes(1);
+      expect(readyB).toHaveBeenCalledTimes(1);
+
+      broadcast("biz-a", {
+        type: "ledger.created",
+        payload: { partyId: "party-1" },
+      });
+
+      expect(bizAEvents).toEqual([
+        { type: "ledger.created", payload: { partyId: "party-1" } },
+      ]);
+      expect(bizBEvents).toEqual([]);
+      expect(mockDb.insert).toHaveBeenCalled();
+    } finally {
+      unsubA();
+      unsubB();
+    }
   });
 
-  it("does not lose a local adjustment event if database NOTIFY fails", async () => {
-    const { subscribe, broadcast } = await import("./eventBus");
-    const source = vi.fn();
-    const stop = subscribe("book-a", source);
-    state.query.mockRejectedValue(new Error("temporary database listener outage"));
-    broadcast("book-a", { type: "ledger.updated", payload: { partyId: "target" } });
-    expect(source).toHaveBeenCalledTimes(1);
-    await Promise.resolve();
-    stop();
+  it("recognizes MySQL ER_DUP_ENTRY errors directly and via cause chains", () => {
+    expect(isDuplicateKeyError({ code: "ER_DUP_ENTRY" })).toBe(true);
+    expect(isDuplicateKeyError({ errno: 1062 })).toBe(true);
+    expect(isDuplicateKeyError({ cause: { code: "ER_DUP_ENTRY", errno: 1062 } })).toBe(true);
+    expect(isDuplicateKeyError({ code: "ER_NO_SUCH_TABLE", errno: 1146 })).toBe(false);
+    expect(isDuplicateKeyError(null)).toBe(false);
   });
 });

@@ -1,29 +1,43 @@
-import { drizzle } from "drizzle-orm/node-postgres";
-import pg from "pg";
+import { drizzle } from "drizzle-orm/mysql2";
+import mysql from "mysql2/promise";
 import * as schema from "./schema";
 
-const { Pool } = pg;
-
-if (!process.env.DATABASE_URL) {
-  throw new Error(
-    "DATABASE_URL must be set. Did you forget to provision a database?",
-  );
+function resolveMysqlUrl(): string {
+  const url = process.env.MYSQL_DATABASE_URL?.trim() || process.env.DATABASE_URL?.trim();
+  if (!url) {
+    throw new Error(
+      "DATABASE_URL (or MYSQL_DATABASE_URL) must be set to a MySQL connection string.",
+    );
+  }
+  return url;
 }
 
-export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-export const db = drizzle(pool, { schema });
+const connectionUri = resolveMysqlUrl();
+
+export const pool = mysql.createPool({
+  uri: connectionUri,
+  timezone: "Z",
+  dateStrings: false,
+  waitForConnections: true,
+  connectionLimit: 10,
+  enableKeepAlive: true,
+});
+
+export const db = drizzle(pool, { schema, mode: "default" });
 
 // Keep health probes isolated from normal database traffic and bound both
 // connection acquisition and query execution so a stalled probe can't occupy
 // the application pool indefinitely.
-export const readinessPool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  max: 1,
-  connectionTimeoutMillis: 2_000,
-  // Let node-postgres discard timed-out clients before the server-side backstop.
-  query_timeout: 1_500,
-  statement_timeout: 5_000,
+export const readinessPool = mysql.createPool({
+  uri: connectionUri,
+  timezone: "Z",
+  dateStrings: false,
+  connectionLimit: 1,
+  connectTimeout: 2_000,
+  waitForConnections: true,
+  queueLimit: 1,
 });
-export const readinessDb = drizzle(readinessPool, { schema });
+
+export const readinessDb = drizzle(readinessPool, { schema, mode: "default" });
 
 export * from "./schema";

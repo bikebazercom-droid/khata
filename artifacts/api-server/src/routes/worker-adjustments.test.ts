@@ -54,22 +54,30 @@ describe("staff deletion, explicit re-invitation and scoped adjustments", () => 
 
   beforeAll(async () => {
     vi.stubEnv("DEV_AUTH_BYPASS", "false");
-    const businesses = await db.insert(businessesTable).values([{ name: "Adjustment tests" }, { name: "Foreign adjustment tests" }]).returning();
-    businessId = businesses[0]!.id; foreignBusinessId = businesses[1]!.id;
-    const parties = await db.insert(partiesTable).values([
-      { businessId, name: "A", role: "CUSTOMER", phone: "" },
-      { businessId, name: "B", role: "CUSTOMER", phone: "" },
-      { businessId, name: "C", role: "CUSTOMER", phone: "" },
-      { businessId, name: "Supplier S", role: "SUPPLIER", phone: "" },
-      { businessId: foreignBusinessId, name: "Foreign", role: "CUSTOMER", phone: "" },
-    ]).returning();
-    [a, b, c, supplier, foreign] = parties.map((p) => p.id) as [string, string, string, string, string];
-    const [staff] = await db.insert(appUsersTable).values({ businessId, role: "staff", phone }).returning();
-    staffId = staff!.id;
-    const [owner] = await db.insert(appUsersTable).values({
-      businessId, role: "owner", phone: `+88018${Math.floor(Math.random() * 100_000_000).toString().padStart(8, "0")}`,
-    }).returning();
-    ownerId = owner!.id;
+    businessId = crypto.randomUUID();
+    foreignBusinessId = crypto.randomUUID();
+    await db.insert(businessesTable).values([
+      { id: businessId, name: "Adjustment tests" },
+      { id: foreignBusinessId, name: "Foreign adjustment tests" },
+    ]);
+    a = crypto.randomUUID();
+    b = crypto.randomUUID();
+    c = crypto.randomUUID();
+    supplier = crypto.randomUUID();
+    foreign = crypto.randomUUID();
+    await db.insert(partiesTable).values([
+      { id: a, businessId, name: "A", role: "CUSTOMER", phone: "" },
+      { id: b, businessId, name: "B", role: "CUSTOMER", phone: "" },
+      { id: c, businessId, name: "C", role: "CUSTOMER", phone: "" },
+      { id: supplier, businessId, name: "Supplier S", role: "SUPPLIER", phone: "" },
+      { id: foreign, businessId: foreignBusinessId, name: "Foreign", role: "CUSTOMER", phone: "" },
+    ]);
+    staffId = crypto.randomUUID();
+    await db.insert(appUsersTable).values({ id: staffId, businessId, role: "staff", phone });
+    ownerId = crypto.randomUUID();
+    await db.insert(appUsersTable).values({
+      id: ownerId, businessId, role: "owner", phone: `+88018${Math.floor(Math.random() * 100_000_000).toString().padStart(8, "0")}`,
+    });
     await db.insert(userBusinessesTable).values({ businessId, userId: staffId });
     await db.insert(userBusinessesTable).values({ businessId, userId: ownerId });
     await db.insert(workerPartyAssignmentsTable).values([a, b, c].map((partyId) => ({ userId: staffId, partyId })));
@@ -124,14 +132,15 @@ describe("staff deletion, explicit re-invitation and scoped adjustments", () => 
     expect(selectedDelete.status).toBe(200);
     expect(selectedDelete.body.deletedCount).toBe(1);
 
-    const [foreignNotification] = await db.insert(notificationsTable).values({
-      businessId: foreignBusinessId, recipientUserId: ownerId, actorName: "Foreign business",
-    }).returning();
+    const foreignNotificationId = crypto.randomUUID();
+    await db.insert(notificationsTable).values({
+      id: foreignNotificationId, businessId: foreignBusinessId, recipientUserId: ownerId, actorName: "Foreign business",
+    });
     const crossBusinessDelete = await request(app).delete("/notifications")
       .set("Authorization", "Bearer uuid-owner")
-      .send({ notificationIds: [foreignNotification!.id] });
+      .send({ notificationIds: [foreignNotificationId] });
     expect(crossBusinessDelete.body.deletedCount).toBe(0);
-    expect(await db.select().from(notificationsTable).where(eq(notificationsTable.id, foreignNotification!.id))).toHaveLength(1);
+    expect(await db.select().from(notificationsTable).where(eq(notificationsTable.id, foreignNotificationId))).toHaveLength(1);
 
     await db.insert(notificationsTable).values({
       businessId, recipientUserId: ownerId, actorName: "Clear all test",
@@ -370,44 +379,49 @@ describe("staff deletion, explicit re-invitation and scoped adjustments", () => 
   });
 
   it("fills missing legacy counterparty remarks from the linked entry when loading a statement", async () => {
-    const [primary] = await db.insert(ledgerEntriesTable).values({
+    const primaryId = crypto.randomUUID();
+    await db.insert(ledgerEntriesTable).values({
+      id: primaryId,
       partyId: a,
       type: "YOU_GAVE",
       amount: "25.00",
       description: "legacy shared note — অ্যাডজাস্ট করা হয়েছে B-এর সাথে",
       isTransfer: true,
       transferPartyId: b,
-    }).returning();
-    const [counter] = await db.insert(ledgerEntriesTable).values({
+    });
+    const counterId = crypto.randomUUID();
+    await db.insert(ledgerEntriesTable).values({
+      id: counterId,
       partyId: b,
       type: "YOU_GOT",
       amount: "25.00",
       description: "অ্যাডজাস্ট করা হয়েছে A-এর সাথে",
       isTransfer: true,
       transferPartyId: a,
-      linkedEntryId: primary!.id,
-    }).returning();
-    await db.update(ledgerEntriesTable).set({ linkedEntryId: counter!.id })
-      .where(eq(ledgerEntriesTable.id, primary!.id));
+      linkedEntryId: primaryId,
+    });
+    await db.update(ledgerEntriesTable).set({ linkedEntryId: counterId })
+      .where(eq(ledgerEntriesTable.id, primaryId));
 
     try {
       const response = await request(app).get(`/parties/${b}/ledger-entries`)
         .set("Authorization", "Bearer owner").expect(200);
-      expect(response.body.find((entry: { id: string }) => entry.id === counter!.id).description)
+      expect(response.body.find((entry: { id: string }) => entry.id === counterId).description)
         .toBe("legacy shared note — অ্যাডজাস্ট করা হয়েছে A-এর সাথে");
     } finally {
-      await db.delete(ledgerEntriesTable).where(inArray(ledgerEntriesTable.id, [primary!.id, counter!.id]));
+      await db.delete(ledgerEntriesTable).where(inArray(ledgerEntriesTable.id, [primaryId, counterId]));
     }
   });
 
   it("stores twenty-billion ledger amounts exactly and rejects values beyond the supported limit", async () => {
-    const [largeAmountParty] = await db.insert(partiesTable).values({
+    const partyId = crypto.randomUUID();
+    await db.insert(partiesTable).values({
+      id: partyId,
       businessId,
       name: `Large amount ${crypto.randomUUID()}`,
       role: "CUSTOMER",
       phone: "",
-    }).returning();
-    const partyId = largeAmountParty!.id;
+    });
 
     try {
       const created = await request(app)

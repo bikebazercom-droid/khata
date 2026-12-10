@@ -69,11 +69,15 @@ router.patch("/user/preferences", async (req, res): Promise<void> => {
     return;
   }
   try {
-    const [user] = await db
+    await db
       .update(appUsersTable)
       .set({ language: parsed.data.language })
+      .where(eq(appUsersTable.id, userId));
+    const [user] = await db
+      .select({ language: appUsersTable.language })
+      .from(appUsersTable)
       .where(eq(appUsersTable.id, userId))
-      .returning({ language: appUsersTable.language });
+      .limit(1);
     if (!user) {
       res.status(404).json({ error: "User not found." });
       return;
@@ -204,8 +208,8 @@ router.delete(
           // Preserve the reserved row for the next owner, and move the minimal
           // identity tombstone before deleting the account's old business.
           await tx.insert(businessesTable)
-            .values({ id: SEED_BUSINESS_ID, name: "আমার খাতা" })
-            .onConflictDoNothing({ target: businessesTable.id });
+            .ignore()
+            .values({ id: SEED_BUSINESS_ID, name: "আমার খাতা" });
 
           await tx
             .delete(userBusinessesTable)

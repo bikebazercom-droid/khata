@@ -25,8 +25,21 @@ export function isDatabaseNumericOverflow(error: unknown): boolean {
 
   while (typeof current === "object" && current !== null && !visited.has(current)) {
     visited.add(current);
-    const record = current as { code?: unknown; cause?: unknown; originalError?: unknown };
-    if (record.code === "22003") return true;
+    const record = current as {
+      code?: unknown;
+      errno?: unknown;
+      sqlState?: unknown;
+      cause?: unknown;
+      originalError?: unknown;
+    };
+    if (
+      record.code === "22003" ||
+      record.code === "ER_WARN_DATA_OUT_OF_RANGE" ||
+      record.errno === 1264 ||
+      record.sqlState === "22003"
+    ) {
+      return true;
+    }
     current = record.cause ?? record.originalError;
   }
 

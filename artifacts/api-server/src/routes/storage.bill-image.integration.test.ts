@@ -1,14 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import request from 'supertest';
-import pg from 'pg';
-import { drizzle } from 'drizzle-orm/node-postgres';
 import { eq, inArray } from 'drizzle-orm';
-import * as schema from '@workspace/db';
 import {
+  db as testDb,
   businessesTable,
   ledgerRequestReceiptsTable,
   ledgerEntriesTable,
@@ -16,9 +15,7 @@ import {
 } from '@workspace/db';
 import type { AuthenticatedRequest } from '../middlewares/requireAuth';
 
-const databaseUrl = process.env.DATABASE_URL;
-const pool = databaseUrl ? new pg.Pool({ connectionString: databaseUrl }) : null;
-const testDb = pool ? drizzle(pool, { schema }) : null;
+const databaseUrl = process.env.MYSQL_DATABASE_URL || process.env.DATABASE_URL;
 const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 let tempRoot: string | undefined;
@@ -39,7 +36,6 @@ const previousStorageEnv = {
 };
 
 function dbForTest() {
-  if (!testDb) throw new Error('DATABASE_URL is required for the storage integration test');
   return testDb;
 }
 
@@ -78,16 +74,15 @@ describe.skipIf(!databaseUrl)('offline transfer bill-image storage integration',
     partiesRouter = (await import('./parties')).default;
 
     const db = dbForTest();
-    const [business] = await db.insert(businessesTable)
-      .values({ name: 'Storage integration test' })
-      .returning();
-    businessId = business!.id;
-    const parties = await db.insert(partiesTable).values([
-      { businessId, name: 'Source party', phone: '', role: 'CUSTOMER' },
-      { businessId, name: 'Counterparty', phone: '', role: 'CUSTOMER' },
-    ]).returning();
-    sourcePartyId = parties[0]!.id;
-    counterpartyId = parties[1]!.id;
+    businessId = randomUUID();
+    await db.insert(businessesTable)
+      .values({ id: businessId, name: 'Storage integration test' });
+    sourcePartyId = randomUUID();
+    counterpartyId = randomUUID();
+    await db.insert(partiesTable).values([
+      { id: sourcePartyId, businessId, name: 'Source party', phone: '', role: 'CUSTOMER' },
+      { id: counterpartyId, businessId, name: 'Counterparty', phone: '', role: 'CUSTOMER' },
+    ]);
   }, 30_000);
 
   afterAll(async () => {
@@ -99,7 +94,6 @@ describe.skipIf(!databaseUrl)('offline transfer bill-image storage integration',
       await testDb.delete(partiesTable).where(eq(partiesTable.businessId, businessId));
       await testDb.delete(businessesTable).where(eq(businessesTable.id, businessId));
     }
-    await pool?.end();
     if (tempRoot) await rm(tempRoot, { recursive: true, force: true });
     if (previousStorageEnv.driver === undefined) delete process.env.OBJECT_STORAGE_DRIVER;
     else process.env.OBJECT_STORAGE_DRIVER = previousStorageEnv.driver;

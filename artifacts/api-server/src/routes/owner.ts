@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
 import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import {
@@ -175,13 +176,21 @@ router.post("/owner/workers", async (req, res): Promise<void> => {
   if (duplicate.length) {
     return { status: 409, body: { error: "This identity cannot be invited" } };
   }
-  const [invite] = await tx.insert(workerInvitesTable).values({
-      businessId, email: email ?? null, phone: phone ?? null, partyIds, adjustmentPartyIds,
-    }).onConflictDoNothing().returning();
-  if (!invite) return { status: 409, body: { error: "This identity cannot be invited" } };
+  const inviteId = randomUUID();
+  const [insertResult] = await tx.insert(workerInvitesTable).ignore().values({
+      id: inviteId,
+      businessId,
+      email: email ?? null,
+      phone: phone ?? null,
+      pendingEmail: email ?? null,
+      pendingPhone: phone ?? null,
+      partyIds,
+      adjustmentPartyIds,
+    });
+  if (!insertResult.affectedRows) return { status: 409, body: { error: "This identity cannot be invited" } };
   return { status: 201, body: {
-    id: invite!.id, identity: email ?? phone, status: invite!.status, partyIds: invite!.partyIds,
-    adjustmentPartyIds: invite!.adjustmentPartyIds,
+    id: inviteId, identity: email ?? phone, status: "pending" as const, partyIds,
+    adjustmentPartyIds,
   } };
   });
   res.status(result.status).json(result.body);
@@ -239,15 +248,26 @@ router.patch("/owner/workers/:id", async (req, res): Promise<void> => {
     const adjustmentParties = adjustmentIds.length ? await tx.select({ id: partiesTable.id }).from(partiesTable)
       .where(and(eq(partiesTable.businessId, businessId), inArray(partiesTable.id, adjustmentIds))) : [];
     if (adjustmentParties.length !== adjustmentIds.length) return { kind: "foreign-party" as const };
-    const updateSet: { partyIds?: string[]; status?: "revoked"; adjustmentPartyIds: string[] } = { adjustmentPartyIds: adjustmentIds };
+    const updateSet: {
+      partyIds?: string[];
+      status?: "revoked";
+      pendingEmail?: null;
+      pendingPhone?: null;
+      adjustmentPartyIds: string[];
+    } = { adjustmentPartyIds: adjustmentIds };
     if (partyIds) updateSet.partyIds = partyIds;
-    if (body.status === "suspended") updateSet.status = "revoked";
-    const [updated] = await tx.update(workerInvitesTable).set(updateSet).where(and(
+    if (body.status === "suspended") {
+      updateSet.status = "revoked";
+      updateSet.pendingEmail = null;
+      updateSet.pendingPhone = null;
+    }
+    const [updateResult] = await tx.update(workerInvitesTable).set(updateSet).where(and(
       eq(workerInvitesTable.id, invite.id),
       eq(workerInvitesTable.status, "pending"),
-    )).returning({ id: workerInvitesTable.id, status: workerInvitesTable.status });
-    if (!updated) return { kind: "conflict" as const, workerId: invite.claimedUserId };
-    return { kind: "updated" as const, id: updated.id, status: updated.status, partyIds: effectiveIds, adjustmentPartyIds: adjustmentIds };
+    ));
+    if (!updateResult.affectedRows) return { kind: "conflict" as const, workerId: invite.claimedUserId };
+    const nextStatus = updateSet.status ?? invite.status;
+    return { kind: "updated" as const, id: invite.id, status: nextStatus, partyIds: effectiveIds, adjustmentPartyIds: adjustmentIds };
   })();
   if (inviteResult.kind === "claimed" || inviteResult.kind === "conflict") {
     return { status: 409, body: {
@@ -300,7 +320,7 @@ router.patch("/owner/workers/:id", async (req, res): Promise<void> => {
       return { status: 400, body: { error: "partyIds must belong to this business" } };
     }
     await tx.delete(workerPartyAssignmentsTable).where(eq(workerPartyAssignmentsTable.userId, worker.id));
-    if (partyIds.length) await tx.insert(workerPartyAssignmentsTable).values(partyIds.map((partyId) => ({ userId: worker.id, partyId }))).onConflictDoNothing();
+    if (partyIds.length) await tx.insert(workerPartyAssignmentsTable).ignore().values(partyIds.map((partyId) => ({ userId: worker.id, partyId })));
   }
   await tx.update(appUsersTable).set({ adjustmentPartyIds: adjustmentIds,
     ...(hasStatus ? { status: body.status as "active" | "suspended" } : {}),
@@ -322,7 +342,7 @@ router.delete("/owner/workers/:id", async (req, res): Promise<void> => {
       eq(workerInvitesTable.id, req.params.id), eq(workerInvitesTable.businessId, businessId),
     )).for("update").limit(1);
     if (invite && invite.status !== "claimed") {
-      await tx.update(workerInvitesTable).set({ status: "revoked", partyIds: [], adjustmentPartyIds: [] })
+      await tx.update(workerInvitesTable).set({ status: "revoked", pendingEmail: null, pendingPhone: null, partyIds: [], adjustmentPartyIds: [] })
         .where(eq(workerInvitesTable.id, invite.id));
       return { userId: null };
     }
@@ -338,21 +358,21 @@ router.delete("/owner/workers/:id", async (req, res): Promise<void> => {
     await tx.delete(userBusinessesTable).where(and(
       eq(userBusinessesTable.userId, worker.id), eq(userBusinessesTable.businessId, businessId),
     ));
-    await tx.update(workerInvitesTable).set({ status: "revoked", partyIds: [], adjustmentPartyIds: [] })
+    await tx.update(workerInvitesTable).set({ status: "revoked", pendingEmail: null, pendingPhone: null, partyIds: [], adjustmentPartyIds: [] })
       .where(and(eq(workerInvitesTable.businessId, businessId), eq(workerInvitesTable.claimedUserId, worker.id)));
-    await tx.update(appUserLoginSessionsTable).set({ revokedAt: new Date() })
+    const revokedAt = new Date();
+    await tx.update(appUserLoginSessionsTable).set({ revokedAt })
       .where(eq(appUserLoginSessionsTable.userId, worker.id));
     // Persistent cutoff also covers Firebase sessions never seen by this API.
     // Keep it after re-invitation; token iat is NOT session creation time.
     await tx.insert(appUserLoginSessionsTable).values({
-      userId: worker.id, sessionId: "worker-access-revoked", revokedAt: new Date(),
-    }).onConflictDoUpdate({
-      target: [appUserLoginSessionsTable.userId, appUserLoginSessionsTable.sessionId],
-      set: { revokedAt: new Date() },
+      userId: worker.id, sessionId: "worker-access-revoked", revokedAt,
+    }).onDuplicateKeyUpdate({
+      set: { revokedAt },
     });
     // Revoke any outstanding re-invitation too; old invitations never restore access.
     if (worker.verifiedEmail || worker.phone) {
-      await tx.update(workerInvitesTable).set({ status: "revoked", partyIds: [], adjustmentPartyIds: [] }).where(and(
+      await tx.update(workerInvitesTable).set({ status: "revoked", pendingEmail: null, pendingPhone: null, partyIds: [], adjustmentPartyIds: [] }).where(and(
         eq(workerInvitesTable.businessId, businessId), eq(workerInvitesTable.status, "pending"),
         or(
           ...(worker.verifiedEmail ? [eq(workerInvitesTable.email, worker.verifiedEmail)] : []),

@@ -80,6 +80,7 @@ async function buildAll() {
       "leveldown",
       "miniflare",
       "mysql2",
+      "mysql2/*",
       "newrelic",
       "odbc",
       "piscina",

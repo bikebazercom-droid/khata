@@ -188,7 +188,7 @@ importers:
         version: 2.8.6
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.2(@types/pg@8.20.0)(pg@8.22.0)
+        version: 0.45.2(@types/pg@8.20.0)(mysql2@3.26.4(@types/node@25.9.5))(pg@8.22.0)
       express:
         specifier: ^5.2.1
         version: 5.2.1
@@ -207,6 +207,9 @@ importers:
       multer:
         specifier: ^2.2.0
         version: 2.2.0
+      mysql2:
+        specifier: ^3.26.4
+        version: 3.26.4(@types/node@25.9.5)
       pg:
         specifier: ^8.22.0
         version: 8.22.0
@@ -1071,7 +1074,7 @@ importers:
     devDependencies:
       orval:
         specifier: ^8.21.0
-        version: 8.21.0(prettier@3.9.5)(typescript@6.0.3)
+        version: 8.21.0(prettier@3.9.5)(typescript@5.9.3)
 
   lib/api-zod:
     dependencies:
@@ -1083,10 +1086,13 @@ importers:
     dependencies:
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.2(@types/pg@8.20.0)(pg@8.22.0)
+        version: 0.45.2(@types/pg@8.20.0)(mysql2@3.26.4(@types/node@25.9.5))(pg@8.22.0)
       drizzle-zod:
         specifier: ^0.8.3
-        version: 0.8.3(drizzle-orm@0.45.2(@types/pg@8.20.0)(pg@8.22.0))(zod@3.25.76)
+        version: 0.8.3(drizzle-orm@0.45.2(@types/pg@8.20.0)(mysql2@3.26.4(@types/node@25.9.5))(pg@8.22.0))(zod@3.25.76)
+      mysql2:
+        specifier: ^3.26.4
+        version: 3.26.4(@types/node@25.9.5)
       pg:
         specifier: ^8.22.0
         version: 8.22.0
@@ -3690,6 +3696,10 @@ packages:
     resolution: {integrity: sha512-kNOjDqAh7px0XWNI+4QbzoiR/nTkHAWNud2uvnJquD1/x5a7EQZMJT0AczqK0Qn67oY/TTQ1LbUKajZpp3I9tQ==}
     engines: {node: '>=8.0.0'}
 
+  aws-ssl-profiles@1.1.2:
+    resolution: {integrity: sha512-NZKeq9AfyQvEeNlN0zSYAaWrmBffJh3IELMZfRpJVWgrpEbtEpnjvzqBPf+mxoI287JohRDoa+/nsfqqiZmF6g==}
+    engines: {node: '>= 6.0.0'}
+
   axios@1.18.1:
     resolution: {integrity: sha512-3nTvFlvpn9Zu/RkHUqtc7/+al4UpRW5az71ap5zccp6e8RAYEzhMTecX8Dz1wWDYrPpUoB1HAQEGEAEvUr7S9g==}
 
@@ -4943,6 +4953,9 @@ packages:
     resolution: {integrity: sha512-zV/5HKTfCeKWnxG0Dmrw51hEWFGfcF2xiXqcA3+J90WDuP0SvoiSO5ORvcBsifmx/FoIjgQN3oNOGaQ5PhLFkg==}
     engines: {node: '>=18'}
 
+  generate-function@2.3.1:
+    resolution: {integrity: sha512-eeB5GfMNeevm/GRYq20ShmsaGcmI81kIX2K9XQx5miC8KdHaC6Jm0qQ8ZNeGOi7wYB8OsdxKs+Y2oVuTFuVwKQ==}
+
   gensync@1.0.0-beta.2:
     resolution: {integrity: sha512-3hN7NaskYvMDLQY55gnW3NQ+mesEAepTqlg+VEbj7zzqEMBVNhzcGYYeqFo/TlYz6eQiFcp1HcsCZO+nGgS8zg==}
     engines: {node: '>=6.9.0'}
@@ -5205,6 +5218,9 @@ packages:
   is-promise@4.0.0:
     resolution: {integrity: sha512-hvpoI6korhJMnej285dSg6nu1+e6uxs7zG3BYAm5byqDsgJNWwxzM6z6iZiAgQR4TJ30JmBTOwqZUw3WlyH3AQ==}
 
+  is-property@1.0.2:
+    resolution: {integrity: sha512-Ks/IoX00TtClbGQr4TWXemAnktAQvYB7HzcCxDGqEZU6oCmb2INHuOoKxbtR+HFkmYWBKv/dOZtGRiAjDhj92g==}
+
   is-stream@2.0.1:
     resolution: {integrity: sha512-hFoiJiTl63nn+kstHGBtewWSKnQLpyb155KHheA1l39uvtO9nWIop1p3udqPcUd/xbF1VLMO4n7OI6p7RbngDg==}
     engines: {node: '>=8'}
@@ -5419,6 +5435,10 @@ packages:
 
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
+
+  lru.min@1.1.5:
+    resolution: {integrity: sha512-5J9ysMYUpYIg9RF2vJpy9SinEmSviFSe0GyPpCQ4L5QSkLAgeLXlTAOu2ZwWUU5m+0SBl6gUU1R1ZQB3aKypfA==}
+    engines: {bun: '>=1.0.0', deno: '>=1.30.0', node: '>=8.0.0'}
 
   lucide-react@0.545.0:
     resolution: {integrity: sha512-7r1/yUuflQDSt4f1bpn5ZAocyIxcTyVyBBChSVtBKn5M+392cPmI5YJMWOJKk/HUWGm5wg83chlAZtCcGbEZtw==}
@@ -5700,6 +5720,12 @@ packages:
 
   multitars@1.0.2:
     resolution: {integrity: sha512-6GwVw5eLi9sThdtlS4PKwC7yRLaf45pYhIEzKBHdKxi+YOXGKFX8acIniH+Uh/+k9mS2lQOupTccjoe5r0/1IQ==}
+
+  mysql2@3.26.4:
+    resolution: {integrity: sha512-BNb7IMf9YLc6sQ0atVCRmFPn0khChpsrsFq9OtmMGfOG8FDGHDP9yHrtniXcsrqGNHpI73Ar22VohguFXhC/0w==}
+    engines: {node: '>= 8.0'}
+    peerDependencies:
+      '@types/node': '>= 8'
 
   namespace-emitter@2.0.1:
     resolution: {integrity: sha512-N/sMKHniSDJBjfrkbS/tpkPj4RAbvW3mr8UAzvlMHyun93XEm83IAvhWtJVHo+RHn/oO8Job5YN4b+wRjSVp5g==}
@@ -6649,6 +6675,10 @@ packages:
   split2@4.2.0:
     resolution: {integrity: sha512-UcjcJOWknrNkF6PLX83qcHM6KHgVKNkV62Y8a5uYDVv9ydGQVwAHMKqHdJje1VTWpljG0WYpCDhrCdAOYH4TWg==}
     engines: {node: '>= 10.x'}
+
+  sql-escaper@1.10.3:
+    resolution: {integrity: sha512-X0fuDP95fXheQgq5AH0QwMQi8gQzcxioWIYft3SJLvJaCdSNAHkHQ6pPEKYQc/F6BnJpz+ybPYMNBSFEM7V7sw==}
+    engines: {bun: '>=1.0.0', deno: '>=2.0.0', node: '>=12.0.0'}
 
   stackback@0.0.2:
     resolution: {integrity: sha512-1XMJE5fQo1jGH6Y/7ebnwPOBEkIEnT4QF32d5R1+VXdXveM0IBMJt8zfaxX1P3QhVwrYe+576+jkANtSS2mBbw==}
@@ -8829,23 +8859,23 @@ snapshots:
       '@nodelib/fs.scandir': 2.1.5
       fastq: 1.20.1
 
-  '@orval/angular@8.21.0(typescript@6.0.3)':
+  '@orval/angular@8.21.0(typescript@5.9.3)':
     dependencies:
-      '@orval/core': 8.21.0(typescript@6.0.3)
+      '@orval/core': 8.21.0(typescript@5.9.3)
     transitivePeerDependencies:
       - '@faker-js/faker'
       - supports-color
       - typescript
 
-  '@orval/axios@8.21.0(typescript@6.0.3)':
+  '@orval/axios@8.21.0(typescript@5.9.3)':
     dependencies:
-      '@orval/core': 8.21.0(typescript@6.0.3)
+      '@orval/core': 8.21.0(typescript@5.9.3)
     transitivePeerDependencies:
       - '@faker-js/faker'
       - supports-color
       - typescript
 
-  '@orval/core@8.21.0(typescript@6.0.3)':
+  '@orval/core@8.21.0(typescript@5.9.3)':
     dependencies:
       '@scalar/openapi-types': 0.8.0
       acorn: 8.17.0
@@ -8858,88 +8888,88 @@ snapshots:
       jsesc: 3.1.0
       remeda: 2.39.0
       tinyglobby: 0.2.17
-      typedoc: 0.28.20(typescript@6.0.3)
+      typedoc: 0.28.20(typescript@5.9.3)
     transitivePeerDependencies:
       - supports-color
       - typescript
 
-  '@orval/effect@8.21.0(typescript@6.0.3)':
+  '@orval/effect@8.21.0(typescript@5.9.3)':
     dependencies:
-      '@orval/core': 8.21.0(typescript@6.0.3)
+      '@orval/core': 8.21.0(typescript@5.9.3)
       remeda: 2.39.0
     transitivePeerDependencies:
       - '@faker-js/faker'
       - supports-color
       - typescript
 
-  '@orval/fetch@8.21.0(typescript@6.0.3)':
+  '@orval/fetch@8.21.0(typescript@5.9.3)':
     dependencies:
-      '@orval/core': 8.21.0(typescript@6.0.3)
+      '@orval/core': 8.21.0(typescript@5.9.3)
     transitivePeerDependencies:
       - '@faker-js/faker'
       - supports-color
       - typescript
 
-  '@orval/hono@8.21.0(typescript@6.0.3)':
+  '@orval/hono@8.21.0(typescript@5.9.3)':
     dependencies:
-      '@orval/core': 8.21.0(typescript@6.0.3)
-      '@orval/zod': 8.21.0(typescript@6.0.3)
+      '@orval/core': 8.21.0(typescript@5.9.3)
+      '@orval/zod': 8.21.0(typescript@5.9.3)
       fs-extra: 11.3.6
     optionalDependencies:
-      typescript: 6.0.3
+      typescript: 5.9.3
     transitivePeerDependencies:
       - '@faker-js/faker'
       - supports-color
 
-  '@orval/mcp@8.21.0(typescript@6.0.3)':
+  '@orval/mcp@8.21.0(typescript@5.9.3)':
     dependencies:
-      '@orval/core': 8.21.0(typescript@6.0.3)
-      '@orval/fetch': 8.21.0(typescript@6.0.3)
-      '@orval/zod': 8.21.0(typescript@6.0.3)
+      '@orval/core': 8.21.0(typescript@5.9.3)
+      '@orval/fetch': 8.21.0(typescript@5.9.3)
+      '@orval/zod': 8.21.0(typescript@5.9.3)
     transitivePeerDependencies:
       - '@faker-js/faker'
       - supports-color
       - typescript
 
-  '@orval/mock@8.21.0(typescript@6.0.3)':
+  '@orval/mock@8.21.0(typescript@5.9.3)':
     dependencies:
-      '@orval/core': 8.21.0(typescript@6.0.3)
+      '@orval/core': 8.21.0(typescript@5.9.3)
       remeda: 2.39.0
     transitivePeerDependencies:
       - '@faker-js/faker'
       - supports-color
       - typescript
 
-  '@orval/query@8.21.0(typescript@6.0.3)':
+  '@orval/query@8.21.0(typescript@5.9.3)':
     dependencies:
-      '@orval/core': 8.21.0(typescript@6.0.3)
-      '@orval/fetch': 8.21.0(typescript@6.0.3)
+      '@orval/core': 8.21.0(typescript@5.9.3)
+      '@orval/fetch': 8.21.0(typescript@5.9.3)
       remeda: 2.39.0
     transitivePeerDependencies:
       - '@faker-js/faker'
       - supports-color
       - typescript
 
-  '@orval/solid-start@8.21.0(typescript@6.0.3)':
+  '@orval/solid-start@8.21.0(typescript@5.9.3)':
     dependencies:
-      '@orval/core': 8.21.0(typescript@6.0.3)
+      '@orval/core': 8.21.0(typescript@5.9.3)
     transitivePeerDependencies:
       - '@faker-js/faker'
       - supports-color
       - typescript
 
-  '@orval/swr@8.21.0(typescript@6.0.3)':
+  '@orval/swr@8.21.0(typescript@5.9.3)':
     dependencies:
-      '@orval/core': 8.21.0(typescript@6.0.3)
-      '@orval/fetch': 8.21.0(typescript@6.0.3)
+      '@orval/core': 8.21.0(typescript@5.9.3)
+      '@orval/fetch': 8.21.0(typescript@5.9.3)
     transitivePeerDependencies:
       - '@faker-js/faker'
       - supports-color
       - typescript
 
-  '@orval/zod@8.21.0(typescript@6.0.3)':
+  '@orval/zod@8.21.0(typescript@5.9.3)':
     dependencies:
-      '@orval/core': 8.21.0(typescript@6.0.3)
+      '@orval/core': 8.21.0(typescript@5.9.3)
       jsesc: 3.1.0
       remeda: 2.39.0
     transitivePeerDependencies:
@@ -10606,6 +10636,8 @@ snapshots:
 
   atomic-sleep@1.0.0: {}
 
+  aws-ssl-profiles@1.1.2: {}
+
   axios@1.18.1:
     dependencies:
       follow-redirects: 1.16.0
@@ -11200,14 +11232,15 @@ snapshots:
       esbuild: 0.28.1
       tsx: 4.23.0
 
-  drizzle-orm@0.45.2(@types/pg@8.20.0)(pg@8.22.0):
+  drizzle-orm@0.45.2(@types/pg@8.20.0)(mysql2@3.26.4(@types/node@25.9.5))(pg@8.22.0):
     optionalDependencies:
       '@types/pg': 8.20.0
+      mysql2: 3.26.4(@types/node@25.9.5)
       pg: 8.22.0
 
-  drizzle-zod@0.8.3(drizzle-orm@0.45.2(@types/pg@8.20.0)(pg@8.22.0))(zod@3.25.76):
+  drizzle-zod@0.8.3(drizzle-orm@0.45.2(@types/pg@8.20.0)(mysql2@3.26.4(@types/node@25.9.5))(pg@8.22.0))(zod@3.25.76):
     dependencies:
-      drizzle-orm: 0.45.2(@types/pg@8.20.0)(pg@8.22.0)
+      drizzle-orm: 0.45.2(@types/pg@8.20.0)(mysql2@3.26.4(@types/node@25.9.5))(pg@8.22.0)
       zod: 3.25.76
 
   dunder-proto@1.0.1:
@@ -11960,6 +11993,10 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  generate-function@2.3.1:
+    dependencies:
+      is-property: 1.0.2
+
   gensync@1.0.0-beta.2: {}
 
   get-caller-file@2.0.5: {}
@@ -12220,6 +12257,8 @@ snapshots:
 
   is-promise@4.0.0: {}
 
+  is-property@1.0.2: {}
+
   is-stream@2.0.1: {}
 
   is-stream@4.0.1: {}
@@ -12444,6 +12483,8 @@ snapshots:
   lru-cache@5.1.1:
     dependencies:
       yallist: 3.1.1
+
+  lru.min@1.1.5: {}
 
   lucide-react@0.545.0(react@19.1.0):
     dependencies:
@@ -12920,6 +12961,16 @@ snapshots:
 
   multitars@1.0.2: {}
 
+  mysql2@3.26.4(@types/node@25.9.5):
+    dependencies:
+      '@types/node': 25.9.5
+      aws-ssl-profiles: 1.1.2
+      generate-function: 2.3.1
+      iconv-lite: 0.7.3
+      long: 5.3.2
+      lru.min: 1.1.5
+      sql-escaper: 1.10.3
+
   namespace-emitter@2.0.1: {}
 
   nanoid@3.3.16: {}
@@ -13030,21 +13081,21 @@ snapshots:
       strip-ansi: 5.2.0
       wcwidth: 1.0.1
 
-  orval@8.21.0(prettier@3.9.5)(typescript@6.0.3):
+  orval@8.21.0(prettier@3.9.5)(typescript@5.9.3):
     dependencies:
       '@commander-js/extra-typings': 15.0.0(commander@15.0.0)
-      '@orval/angular': 8.21.0(typescript@6.0.3)
-      '@orval/axios': 8.21.0(typescript@6.0.3)
-      '@orval/core': 8.21.0(typescript@6.0.3)
-      '@orval/effect': 8.21.0(typescript@6.0.3)
-      '@orval/fetch': 8.21.0(typescript@6.0.3)
-      '@orval/hono': 8.21.0(typescript@6.0.3)
-      '@orval/mcp': 8.21.0(typescript@6.0.3)
-      '@orval/mock': 8.21.0(typescript@6.0.3)
-      '@orval/query': 8.21.0(typescript@6.0.3)
-      '@orval/solid-start': 8.21.0(typescript@6.0.3)
-      '@orval/swr': 8.21.0(typescript@6.0.3)
-      '@orval/zod': 8.21.0(typescript@6.0.3)
+      '@orval/angular': 8.21.0(typescript@5.9.3)
+      '@orval/axios': 8.21.0(typescript@5.9.3)
+      '@orval/core': 8.21.0(typescript@5.9.3)
+      '@orval/effect': 8.21.0(typescript@5.9.3)
+      '@orval/fetch': 8.21.0(typescript@5.9.3)
+      '@orval/hono': 8.21.0(typescript@5.9.3)
+      '@orval/mcp': 8.21.0(typescript@5.9.3)
+      '@orval/mock': 8.21.0(typescript@5.9.3)
+      '@orval/query': 8.21.0(typescript@5.9.3)
+      '@orval/solid-start': 8.21.0(typescript@5.9.3)
+      '@orval/swr': 8.21.0(typescript@5.9.3)
+      '@orval/zod': 8.21.0(typescript@5.9.3)
       '@scalar/json-magic': 0.12.17
       '@scalar/openapi-parser': 0.28.8
       '@scalar/openapi-types': 0.8.0
@@ -13058,9 +13109,9 @@ snapshots:
       js-yaml: 4.3.2
       remeda: 2.39.0
       string-argv: 0.3.2
-      typedoc: 0.28.20(typescript@6.0.3)
-      typedoc-plugin-coverage: 4.0.3(typedoc@0.28.20(typescript@6.0.3))
-      typedoc-plugin-markdown: 4.12.0(typedoc@0.28.20(typescript@6.0.3))
+      typedoc: 0.28.20(typescript@5.9.3)
+      typedoc-plugin-coverage: 4.0.3(typedoc@0.28.20(typescript@5.9.3))
+      typedoc-plugin-markdown: 4.12.0(typedoc@0.28.20(typescript@5.9.3))
     optionalDependencies:
       prettier: 3.9.5
     transitivePeerDependencies:
@@ -14019,6 +14070,8 @@ snapshots:
 
   split2@4.2.0: {}
 
+  sql-escaper@1.10.3: {}
+
   stackback@0.0.2: {}
 
   stackblur-canvas@2.7.0:
@@ -14243,21 +14296,21 @@ snapshots:
 
   typedarray@0.0.6: {}
 
-  typedoc-plugin-coverage@4.0.3(typedoc@0.28.20(typescript@6.0.3)):
+  typedoc-plugin-coverage@4.0.3(typedoc@0.28.20(typescript@5.9.3)):
     dependencies:
-      typedoc: 0.28.20(typescript@6.0.3)
+      typedoc: 0.28.20(typescript@5.9.3)
 
-  typedoc-plugin-markdown@4.12.0(typedoc@0.28.20(typescript@6.0.3)):
+  typedoc-plugin-markdown@4.12.0(typedoc@0.28.20(typescript@5.9.3)):
     dependencies:
-      typedoc: 0.28.20(typescript@6.0.3)
+      typedoc: 0.28.20(typescript@5.9.3)
 
-  typedoc@0.28.20(typescript@6.0.3):
+  typedoc@0.28.20(typescript@5.9.3):
     dependencies:
       '@gerrit0/mini-shiki': 3.23.0
       lunr: 2.3.9
       markdown-it: 14.3.0
       minimatch: 10.2.5
-      typescript: 6.0.3
+      typescript: 5.9.3
       yaml: 2.9.0
 
   typescript@5.9.3: {}

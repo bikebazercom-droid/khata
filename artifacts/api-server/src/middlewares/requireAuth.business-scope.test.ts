@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import express, { type Request, type Response } from "express";
 import request from "supertest";
 import jwt from "jsonwebtoken";
@@ -21,22 +22,24 @@ describe("phone-session business selection", () => {
   });
 
   beforeAll(async () => {
-    const [defaultBusiness, selectedBusiness, unrelatedBusiness] = await Promise.all([
-      db.insert(businessesTable).values({ name: "Scope default test" }).returning(),
-      db.insert(businessesTable).values({ name: "Scope selected test" }).returning(),
-      db.insert(businessesTable).values({ name: "Scope unrelated test" }).returning(),
-    ]).then((rows) => rows.map((items) => items[0]!));
-    defaultBusinessId = defaultBusiness.id;
-    selectedBusinessId = selectedBusiness.id;
-    unrelatedBusinessId = unrelatedBusiness.id;
+    defaultBusinessId = randomUUID();
+    selectedBusinessId = randomUUID();
+    unrelatedBusinessId = randomUUID();
+    await Promise.all([
+      db.insert(businessesTable).values({ id: defaultBusinessId, name: "Scope default test" }),
+      db.insert(businessesTable).values({ id: selectedBusinessId, name: "Scope selected test" }),
+      db.insert(businessesTable).values({ id: unrelatedBusinessId, name: "Scope unrelated test" }),
+    ]);
 
     const phone = `+88018${Math.floor(Math.random() * 100_000_000).toString().padStart(8, "0")}`;
-    const [user] = await db.insert(appUsersTable).values({
+    userId = randomUUID();
+    await db.insert(appUsersTable).values({
+      id: userId,
       businessId: defaultBusinessId,
       phone,
       role: "owner",
-    }).returning();
-    userId = user!.id;
+    });
+    const [user] = await db.select().from(appUsersTable).where(eq(appUsersTable.id, userId)).limit(1);
     await db.insert(userBusinessesTable).values([
       { userId, businessId: defaultBusinessId },
       { userId, businessId: selectedBusinessId },

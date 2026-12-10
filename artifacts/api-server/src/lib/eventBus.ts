@@ -1,19 +1,14 @@
 /**
- * PostgreSQL LISTEN/NOTIFY event bus keyed by businessId.
+ * MySQL-compatible realtime event bus keyed by businessId.
  *
- * Replaces the original in-memory registry so that events published on one
- * server instance are delivered to SSE clients connected to any instance —
- * all processes share the same PostgreSQL database and therefore the same
- * notification channel.
- *
- * Interface is identical to the old in-memory bus:
- *   - broadcast(businessId, event)  — NOTIFY the pg channel
- *   - subscribe(businessId, handler) → unsubscribe fn  — LISTEN + local fan-out
+ * - Same-process SSE clients receive events immediately in memory (0ms latency).
+ * - Multi-instance deployments share events through the short-lived
+ *   `realtime_events` table without requiring PostgreSQL LISTEN/NOTIFY.
  */
 
-import pg from "pg";
 import { randomUUID } from "node:crypto";
-import { pool } from "@workspace/db";
+import { and, asc, desc, gt, inArray, lte, ne } from "drizzle-orm";
+import { db, realtimeEventsTable } from "@workspace/db";
 import { logger } from "./logger";
 
 export type EventType =
@@ -37,128 +32,106 @@ export interface BusinessEvent {
 
 type Handler = (event: BusinessEvent) => void;
 
-// ---------------------------------------------------------------------------
-// Channel naming
-// ---------------------------------------------------------------------------
-
-/**
- * Derive a safe PostgreSQL channel name from a businessId (UUID).
- * Strip hyphens so the result is a plain alphanumeric identifier that never
- * needs escaping and stays well under PG's 63-byte identifier limit.
- *   e.g. "550e8400-e29b-41d4-a716-446655440000" → "biz_550e8400e29b41d4a716446655440000"
- */
-function channelFor(businessId: string): string {
-  return `biz_${businessId.replace(/-/g, "")}`;
-}
-
-// ---------------------------------------------------------------------------
-// Local in-process subscriber registry
-// ---------------------------------------------------------------------------
-// Each SSE connection registers a handler here. The LISTEN client forwards
-// PG notifications to every handler registered under the matching businessId.
+const POLL_INTERVAL_MS = 1_500;
+const RETENTION_MS = 5 * 60_000;
+const PRUNE_INTERVAL_MS = 60_000;
 
 const registry = new Map<string, Set<Handler>>();
 const publisherId = randomUUID();
 
+let pollTimer: NodeJS.Timeout | null = null;
+let lastSeenEventId = 0;
+let polling = false;
+let initializedCursor = false;
+let lastPruneAt = 0;
+
 function deliverLocally(businessId: string, event: BusinessEvent): void {
   registry.get(businessId)?.forEach((handler) => {
-    try { handler(event); }
-    catch (err) { logger.error({ err }, "eventBus: local handler failed"); }
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Dedicated LISTEN client
-// ---------------------------------------------------------------------------
-// pg.Client (not Pool) is required because LISTEN state is per-connection.
-// A single persistent client handles all channels for this process.
-
-let listenClient: pg.Client | null = null;
-let connectingClient: Promise<pg.Client> | null = null;
-
-/** Channels this process is currently LISTENing on. */
-const listeningChannels = new Set<string>();
-
-async function createListenClient(): Promise<pg.Client> {
-  const client = new pg.Client({
-    connectionString: process.env.DATABASE_URL,
-  });
-
-  await client.connect();
-
-  client.on("notification", (msg) => {
-    if (!msg.payload) return;
-    let parsed: { businessId: string; event: BusinessEvent; publisherId?: string };
     try {
-      parsed = JSON.parse(msg.payload);
-    } catch {
-      logger.warn({ payload: msg.payload }, "eventBus: malformed notification payload");
-      return;
+      handler(event);
+    } catch (err) {
+      logger.error({ err }, "eventBus: local handler failed");
     }
-    // The writing process already delivered this committed change. Other
-    // processes still receive it through PostgreSQL, without duplicate reads.
-    if (parsed.publisherId !== publisherId) deliverLocally(parsed.businessId, parsed.event);
   });
-
-  client.on("error", (err) => {
-    logger.error({ err }, "eventBus LISTEN client error — will reconnect");
-    // Null out so the next call to getListenClient() creates a fresh one.
-    listenClient = null;
-    listeningChannels.clear();
-    // Attempt reconnect after a brief back-off.
-    setTimeout(() => reconnectAndRelisten(), 5_000);
-  });
-
-  return client;
 }
 
-async function getListenClient(): Promise<pg.Client> {
-  if (listenClient) return listenClient;
-  connectingClient ??= createListenClient().then((client) => {
-    listenClient = client;
-    return client;
-  }).finally(() => { connectingClient = null; });
-  return connectingClient;
-}
-
-/** After a reconnect, re-LISTEN on every channel we previously had. */
-async function reconnectAndRelisten(): Promise<void> {
-  // Collect all businessIds that still have active handlers.
-  const businessIds = Array.from(registry.keys());
+async function initCursor(): Promise<void> {
+  if (initializedCursor) return;
   try {
-    const client = await getListenClient();
-    for (const businessId of businessIds) {
-      const channel = channelFor(businessId);
-      await client.query(`LISTEN ${channel}`);
-      listeningChannels.add(channel);
-      // A live HTTP stream can survive a dropped database listener. Tell its
-      // clients to fetch changes that happened while LISTEN was reconnecting.
-      registry.get(businessId)?.forEach((handler) => {
-        try { handler({ type: "sync.required", payload: {} }); }
-        catch (err) { logger.error({ err }, "eventBus: resync handler failed"); }
-      });
+    const [latest] = await db
+      .select({ id: realtimeEventsTable.id })
+      .from(realtimeEventsTable)
+      .orderBy(desc(realtimeEventsTable.id))
+      .limit(1);
+    if (latest) {
+      lastSeenEventId = latest.id;
     }
-    logger.info({ count: businessIds.length }, "eventBus: reconnected and re-listening");
-  } catch (err) {
-    logger.error({ err }, "eventBus: reconnect failed — retrying in 5 s");
-    listenClient = null;
-    listeningChannels.clear();
-    setTimeout(() => reconnectAndRelisten(), 5_000);
+    initializedCursor = true;
+  } catch {
+    // Table may not exist yet in unit tests or before initial migration.
   }
 }
 
-/** Ensure this process is LISTENing on the channel for the given businessId. */
-async function ensureListening(businessId: string): Promise<void> {
-  const channel = channelFor(businessId);
-  if (listeningChannels.has(channel)) return;
-  const client = await getListenClient();
-  await client.query(`LISTEN ${channel}`);
-  listeningChannels.add(channel);
+async function pollRemoteEvents(): Promise<void> {
+  if (polling || registry.size === 0) return;
+  polling = true;
+  try {
+    if (!initializedCursor) {
+      await initCursor();
+      return;
+    }
+    const businessIds = Array.from(registry.keys());
+    if (businessIds.length === 0) return;
+
+    const rows = await db
+      .select()
+      .from(realtimeEventsTable)
+      .where(
+        and(
+          gt(realtimeEventsTable.id, lastSeenEventId),
+          inArray(realtimeEventsTable.businessId, businessIds),
+          ne(realtimeEventsTable.publisherId, publisherId),
+        ),
+      )
+      .orderBy(asc(realtimeEventsTable.id))
+      .limit(100);
+
+    for (const row of rows) {
+      if (row.id > lastSeenEventId) lastSeenEventId = row.id;
+      deliverLocally(row.businessId, {
+        type: row.eventType as EventType,
+        payload: (row.payload ?? {}) as Record<string, unknown>,
+      });
+    }
+
+    const now = Date.now();
+    if (now - lastPruneAt >= PRUNE_INTERVAL_MS) {
+      lastPruneAt = now;
+      await db
+        .delete(realtimeEventsTable)
+        .where(lte(realtimeEventsTable.createdAt, new Date(now - RETENTION_MS)))
+        .catch(() => {});
+    }
+  } catch (err) {
+    logger.debug({ err }, "eventBus: remote poll skipped");
+  } finally {
+    polling = false;
+  }
 }
 
-// ---------------------------------------------------------------------------
-// Public API (same signature as the previous in-memory bus)
-// ---------------------------------------------------------------------------
+function ensurePollerRunning(): void {
+  if (pollTimer) return;
+  pollTimer = setInterval(() => {
+    void pollRemoteEvents();
+  }, POLL_INTERVAL_MS);
+  pollTimer.unref?.();
+}
+
+function stopPollerIfIdle(): void {
+  if (registry.size > 0 || !pollTimer) return;
+  clearInterval(pollTimer);
+  pollTimer = null;
+}
 
 /**
  * Register an SSE handler for a business. Returns an unsubscribe function
@@ -171,43 +144,38 @@ export function subscribe(
 ): () => void {
   if (!registry.has(businessId)) registry.set(businessId, new Set());
   registry.get(businessId)!.add(handler);
+  ensurePollerRunning();
 
-  let active = true;
-  ensureListening(businessId).then(() => {
-    if (active) readiness?.ready();
-  }).catch((err) => {
-    logger.error({ err, businessId }, "eventBus: failed to LISTEN on channel");
-    if (active) readiness?.failed();
-  });
+  // In-process delivery is immediately ready; also initialize cursor in background.
+  readiness?.ready();
+  void initCursor();
 
   return () => {
-    active = false;
     const handlers = registry.get(businessId);
     if (!handlers) return;
     handlers.delete(handler);
     if (handlers.size === 0) registry.delete(businessId);
-    // We intentionally leave the LISTEN active — it is harmless and avoids
-    // the round-trip cost of UNLISTEN when the same business reconnects soon.
+    stopPollerIfIdle();
   };
 }
 
 /**
- * Broadcast an event to all SSE clients subscribed to this business,
- * across every server instance connected to the same database.
+ * Broadcast an event to all SSE clients subscribed to this business.
+ * Delivers immediately in-process and records to MySQL for any peer workers.
  */
 export function broadcast(businessId: string, event: BusinessEvent): void {
-  const channel = channelFor(businessId);
-  const payload = JSON.stringify({ businessId, event, publisherId });
-
-  // Never make readers on this process wait for another database round trip,
-  // or lose their update just because the separate LISTEN connection dropped.
-  // Callers broadcast only after the ledger transaction has committed.
   deliverLocally(businessId, event);
 
-  // Use the shared pool for NOTIFY — a regular query, no persistent state needed.
-  pool
-    .query("SELECT pg_notify($1, $2)", [channel, payload])
+  void db
+    .insert(realtimeEventsTable)
+    .values({
+      businessId,
+      publisherId,
+      eventType: event.type,
+      payload: event.payload,
+      createdAt: new Date(),
+    })
     .catch((err) => {
-      logger.error({ err, businessId, event }, "eventBus: pg_notify failed");
+      logger.debug({ err, businessId, event }, "eventBus: remote event insert skipped");
     });
 }

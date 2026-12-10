@@ -15,27 +15,16 @@
  * 6. Entry had no previous photo → storage not called
  */
 
+import { randomUUID } from "node:crypto";
 import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import express, { type Request, type Response, type NextFunction } from "express";
 import request from "supertest";
-import { drizzle } from "drizzle-orm/node-postgres";
-import pg from "pg";
-import * as schema from "@workspace/db";
-import { partiesTable, ledgerEntriesTable, businessesTable } from "@workspace/db";
+import { db as testDb, partiesTable, ledgerEntriesTable, businessesTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import partiesRouter from "./parties";
 import type { AuthenticatedRequest } from "../middlewares/requireAuth";
 
 // ─── Setup ───────────────────────────────────────────────────────────────────
-
-const { Pool } = pg;
-
-if (!process.env.DATABASE_URL) {
-  throw new Error("DATABASE_URL must be set to run integration tests");
-}
-
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-const testDb = drizzle(pool, { schema });
 
 function makeApp(businessId: string) {
   const app = express();
@@ -53,17 +42,15 @@ function makeApp(businessId: string) {
 let businessId: string;
 
 beforeAll(async () => {
-  const [biz] = await testDb
+  businessId = randomUUID();
+  await testDb
     .insert(businessesTable)
-    .values({ name: "Patch Photo Test Business" })
-    .returning();
-  businessId = biz!.id;
+    .values({ id: businessId, name: "Patch Photo Test Business" });
 });
 
 afterAll(async () => {
   await testDb.delete(partiesTable).where(eq(partiesTable.businessId, businessId));
   await testDb.delete(businessesTable).where(eq(businessesTable.id, businessId));
-  await pool.end();
 });
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -73,31 +60,35 @@ async function createParty(
   currentBalance = "100.00",
   role: "CUSTOMER" | "SUPPLIER" = "CUSTOMER",
 ) {
-  const [party] = await testDb
+  const id = randomUUID();
+  await testDb
     .insert(partiesTable)
     .values({
+      id,
       businessId,
       name,
       phone: "",
       role,
       currentBalance,
       balanceType: "YOU_WILL_GET",
-    })
-    .returning();
+    });
+  const [party] = await testDb.select().from(partiesTable).where(eq(partiesTable.id, id));
   return party!;
 }
 
 async function createEntry(partyId: string, billImage: string | null = null) {
-  const [entry] = await testDb
+  const id = randomUUID();
+  await testDb
     .insert(ledgerEntriesTable)
     .values({
+      id,
       partyId,
       type: "YOU_GAVE",
       amount: "50.00",
       description: "patch photo test entry",
       billImage,
-    })
-    .returning();
+    });
+  const [entry] = await testDb.select().from(ledgerEntriesTable).where(eq(ledgerEntriesTable.id, id));
   return entry!;
 }
 
@@ -120,27 +111,32 @@ function signedBalance(party: NonNullable<Awaited<ReturnType<typeof fetchParty>>
 }
 
 async function createTransferPair(sourcePartyId: string, targetPartyId: string, amount = "50.00") {
-  const [primary] = await testDb.insert(ledgerEntriesTable).values({
+  const primaryId = randomUUID();
+  await testDb.insert(ledgerEntriesTable).values({
+    id: primaryId,
     partyId: sourcePartyId,
     type: "YOU_GAVE",
     amount,
     description: "adjusted with target",
     isTransfer: true,
     transferPartyId: targetPartyId,
-  }).returning();
-  const [counter] = await testDb.insert(ledgerEntriesTable).values({
+  });
+  const counterId = randomUUID();
+  await testDb.insert(ledgerEntriesTable).values({
+    id: counterId,
     partyId: targetPartyId,
     type: "YOU_GOT",
     amount,
     description: "adjusted with source",
     isTransfer: true,
     transferPartyId: sourcePartyId,
-    linkedEntryId: primary!.id,
-  }).returning();
-  const [linkedPrimary] = await testDb.update(ledgerEntriesTable)
-    .set({ linkedEntryId: counter!.id })
-    .where(eq(ledgerEntriesTable.id, primary!.id))
-    .returning();
+    linkedEntryId: primaryId,
+  });
+  await testDb.update(ledgerEntriesTable)
+    .set({ linkedEntryId: counterId })
+    .where(eq(ledgerEntriesTable.id, primaryId));
+  const [linkedPrimary] = await testDb.select().from(ledgerEntriesTable).where(eq(ledgerEntriesTable.id, primaryId));
+  const [counter] = await testDb.select().from(ledgerEntriesTable).where(eq(ledgerEntriesTable.id, counterId));
   return { primary: linkedPrimary!, counter: counter! };
 }
 

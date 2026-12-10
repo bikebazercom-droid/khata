@@ -51,11 +51,15 @@ router.patch("/settings", async (req, res): Promise<void> => {
   }
 
   const updated = await db.transaction(async (tx) => {
-    const [settings] = await tx
+    await tx
       .update(businessSettingsTable)
       .set(updates)
+      .where(eq(businessSettingsTable.id, existing.id));
+    const [settings] = await tx
+      .select()
+      .from(businessSettingsTable)
       .where(eq(businessSettingsTable.id, existing.id))
-      .returning();
+      .limit(1);
     if (!settings) throw new Error("Business settings disappeared during update");
     if (parsed.data.storeName !== undefined) {
       await tx.update(businessesTable)

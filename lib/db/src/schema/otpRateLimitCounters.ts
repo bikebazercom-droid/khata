@@ -1,19 +1,19 @@
 import {
   index,
-  integer,
-  pgTable,
+  int,
+  mysqlTable,
   primaryKey,
-  text,
-  timestamp,
-} from "drizzle-orm/pg-core";
+  varchar,
+  datetime,
+} from "drizzle-orm/mysql-core";
 
-export const otpRateLimitCountersTable = pgTable(
+export const otpRateLimitCountersTable = mysqlTable(
   "otp_rate_limit_counters",
   {
-    scope: text("scope").notNull(),
-    keyHash: text("key_hash").notNull(),
-    totalHits: integer("total_hits").notNull(),
-    resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+    scope: varchar("scope", { length: 64 }).notNull(),
+    keyHash: varchar("key_hash", { length: 128 }).notNull(),
+    totalHits: int("total_hits").notNull(),
+    resetAt: datetime("reset_at", { mode: "date", fsp: 3 }).notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.scope, table.keyHash] }),

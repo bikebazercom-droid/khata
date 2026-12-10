@@ -8,12 +8,13 @@ import {
   setPersistence,
   signInWithPopup,
   signInWithRedirect,
+  signOut,
   type Auth,
   type UserCredential,
 } from 'firebase/auth';
 
-function getFirebaseAuth(): Auth {
-  const config: FirebaseOptions = {
+function readFirebaseConfig(): FirebaseOptions {
+  return {
     apiKey: import.meta.env.VITE_FIREBASE_API_KEY?.trim(),
     authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim(),
     projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim(),
@@ -21,6 +22,15 @@ function getFirebaseAuth(): Auth {
     messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim(),
     appId: import.meta.env.VITE_FIREBASE_APP_ID?.trim(),
   };
+}
+
+export function isFirebaseConfigured(): boolean {
+  const config = readFirebaseConfig();
+  return Object.values(config).every((value) => typeof value === 'string' && value.length > 0);
+}
+
+function getFirebaseAuth(): Auth {
+  const config = readFirebaseConfig();
   const missing = Object.entries(config).filter(([, value]) => !value).map(([key]) => key);
   if (missing.length) {
     throw new Error(`Firebase is not configured. Missing: ${missing.join(', ')}`);
@@ -68,6 +78,7 @@ export async function beginGoogleSignIn(): Promise<UserCredential | null> {
 }
 
 export async function finishGoogleRedirect(): Promise<UserCredential | null> {
+  if (!isFirebaseConfigured()) return null;
   const auth = await readyAuth();
   return getRedirectResult(auth);
 }
@@ -126,12 +137,17 @@ export async function signOutFirebase(): Promise<void> {
     }
   } finally {
     // Clear the provider even when the server has already revoked this user.
-    const auth = getFirebaseAuth();
-    const { signOut } = await import('firebase/auth');
-    await signOut(auth);
+    if (isFirebaseConfigured()) {
+      const auth = getFirebaseAuth();
+      await signOut(auth);
+    }
   }
 }
 
 export function subscribeFirebaseEmail(onEmail: (email: string | null) => void): () => void {
+  if (!isFirebaseConfigured()) {
+    onEmail(null);
+    return () => {};
+  }
   return onAuthStateChanged(getFirebaseAuth(), (user) => onEmail(user?.email ?? null));
 }

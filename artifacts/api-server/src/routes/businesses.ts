@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { eq, and, count, inArray } from "drizzle-orm";
 import {
@@ -79,20 +80,26 @@ router.post("/businesses", async (req, res) => {
 
   try {
     const biz = await db.transaction(async (tx) => {
-      const [created] = await tx
+      const id = randomUUID();
+      const createdAt = new Date();
+      await tx
         .insert(businessesTable)
-        .values({ name })
-        .returning();
-      if (!created) throw new Error("Business insert returned no row");
+        .values({ id, name, createdAt });
 
       await tx
         .insert(businessSettingsTable)
-        .values({ businessId: created.id, storeName: name })
-        .onConflictDoNothing();
+        .ignore()
+        .values({ id: randomUUID(), businessId: id, storeName: name });
       await tx
         .insert(userBusinessesTable)
-        .values({ userId, businessId: created.id })
-        .onConflictDoNothing();
+        .ignore()
+        .values({ userId, businessId: id });
+      const [created] = await tx
+        .select()
+        .from(businessesTable)
+        .where(eq(businessesTable.id, id))
+        .limit(1);
+      if (!created) throw new Error("Business insert returned no row");
       return created;
     });
 

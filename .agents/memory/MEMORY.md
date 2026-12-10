@@ -5,7 +5,7 @@
 - [Orval and Zod format compatibility](orval-zod-format-compat.md) — OpenAPI UUID/email formats generate Zod 4 methods in this Zod 3 setup; omit them unless codegen is fixed.
 - [Khatabook auth & multi-tenancy](khatabook-auth-multitenancy.md) — seed-business rules, session revocation, Expo Clerk SSO, and DB setup gotchas.
 - [Hostinger proxy trust](hostinger-proxy-trust.md) — trust only the ingress hop(s) needed for correct client IP and rate limiting; never enable unrestricted proxy trust.
-- [Web and Android sign-in providers](firebase-auth-migration.md) — web Google uses Supabase Auth; Android keeps native Google-to-Firebase sign-in and phone OTP.
+- [Web and Android sign-in providers](firebase-auth-migration.md) — both web and Android Google sign-in use Firebase Auth alongside phone OTP; no Supabase Auth required.
 - [Fresh auth checks on sign-in routes](stale-auth-route-cache.md) — a cached successful `/api/auth/me` result can redirect a signed-out user away; isolate each public sign-in visit from normal auth cache.
 - [First-book name onboarding](first-book-name-onboarding.md) — an empty business/settings name marks a new owner’s first book as needing a custom name.
 - [Worker invitation identity](worker-invite-identity.md) — one pending invite per verified identity across businesses avoids arbitrary first-sign-in claims.
@@ -16,9 +16,11 @@
 - [Offline shell validation](offline-shell-validation.md) — service-worker checks need compiled assets and a browser-reachable secure origin.
 - [Auth-safe shell updates](auth-safe-shell-updates.md) — do not auto-reload an active session when a new service-worker shell activates.
 - [Phone OTP independent of Clerk](phone-otp-independent-of-clerk.md) — server-verified phone sessions must not wait for Clerk's browser SDK to finish loading.
+- [Persistent phone login](persistent-phone-login.md) — preserve sign-in across app restarts via native secure storage; logout and security revocation still apply.
 - [API integration test concurrency](api-integration-test-concurrency.md) — database-backed suites can fail nondeterministically when Vitest runs test files in parallel.
 - [Readiness probe pool](readiness-probe-pool.md) — keep readiness checks isolated and let the client timeout discard its connection before the server-side fallback.
 - [PostgreSQL pooler compatibility](supabase-postgres-pooler.md) — the event bus needs persistent LISTEN/NOTIFY; Supabase transaction pooling is incompatible.
+- [Hostinger MySQL backend](hostinger-mysql-backend.md) — backend uses `drizzle-orm/mysql2`, `realtime_events` polling, and `GET_LOCK`; local `mariadbd` is blocked by container seccomp.
 - [Hostinger Node entry file](hostinger-node-entry-file.md) — Hostinger's Entry File must point to the compiled server file, not the package command `pnpm start`.
 - [Legacy download-channel compatibility](download-channel-compatibility.md) — retire inactive UI/API routes without dropping stored channel columns; static exports must keep their existing Clerk tenant and path settings.
 - [sms.net.bd API contract](sms-net-bd-contract.md) — provider docs now live at sms.bd/api; keep the API key in the POST body, not the URL.
@@ -49,3 +51,6 @@
 - [Interactive PDF support contacts](pdf-support-links.md) — PDFs cannot run a custom contact-choice popup; provide direct `tel:`, WhatsApp, and `mailto:` links as separate actions.
 - [Gold invoice reference fidelity](gold-invoice-reference-fidelity.md) — follow the user's supplied printed invoice reference closely; do not call a structural approximation an exact visual match.
 - [Local storage route tests](local-storage-route-tests.md) — configure isolated storage env and create `PUBLIC_HTML_DIR` before dynamically importing API storage routes.
+- [Shared-ledger live access](ledger-live-access.md) — staff headers show the assigned book name; entries update lists, balances, and detail views across authorized sessions.
+- [Installed app branding](installed-app-branding.md) — the launcher must use the same blue ledger artwork as the Google Play listing, not the older open-book illustration.
+- [Expo package-manager runtime](expo-package-manager-runtime.md) — match the pnpm pin to the managed workflow runtime; a different pin triggered recursive self-installation here.

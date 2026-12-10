@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { isIP } from "node:net";
 import rateLimit from "express-rate-limit";
-import { and, count, countDistinct, desc, eq, gte, ilike, or, sql, isNotNull } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, gte, or, sql, isNotNull } from "drizzle-orm";
 import {
   db, appUsersTable, adminOtpConfigTable, userLoginEventsTable,
   userPresenceTable, blockedIpsTable, preapprovedLoginsTable, userLoginAttemptsTable,
@@ -47,12 +48,12 @@ router.get("/admin/stats", async (_req, res) => {
       db.select({ n: count() }).from(appUsersTable).where(and(registered(), gte(appUsersTable.createdAt,
         new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))))),
       db.select({ n: count() }).from(appUsersTable).where(and(registered(), gte(appUsersTable.createdAt, week))),
-      db.select({ day: sql<string>`to_char(${appUsersTable.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`, n: count() })
+      db.select({ day: sql<string>`DATE_FORMAT(${appUsersTable.createdAt}, '%Y-%m-%d')`, n: count() })
         .from(appUsersTable).where(and(registered(), gte(appUsersTable.createdAt, start)))
-        .groupBy(sql`to_char(${appUsersTable.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`),
-      db.select({ day: sql<string>`to_char(${userLoginEventsTable.occurredAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`, n: count() })
+        .groupBy(sql`DATE_FORMAT(${appUsersTable.createdAt}, '%Y-%m-%d')`),
+      db.select({ day: sql<string>`DATE_FORMAT(${userLoginEventsTable.occurredAt}, '%Y-%m-%d')`, n: count() })
         .from(userLoginEventsTable).where(gte(userLoginEventsTable.occurredAt, start))
-        .groupBy(sql`to_char(${userLoginEventsTable.occurredAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`),
+        .groupBy(sql`DATE_FORMAT(${userLoginEventsTable.occurredAt}, '%Y-%m-%d')`),
     ]);
     const bySignup = new Map(signups.map((r) => [r.day, Number(r.n)]));
     const byLogin = new Map(logins.map((r) => [r.day, Number(r.n)]));
@@ -83,14 +84,23 @@ router.get("/admin/users", async (req, res) => {
     const search = typeof req.query.search === "string" ? req.query.search.trim().slice(0, 100) : "";
     const page = Math.max(1, Number.parseInt(String(req.query.page ?? "1"), 10) || 1);
     const pageSize = Math.min(100, Math.max(1, Number.parseInt(String(req.query.pageSize ?? "20"), 10) || 20));
-    const where = search ? and(registered(), or(ilike(appUsersTable.displayName, `%${search}%`),
-      ilike(appUsersTable.phone, `%${search}%`), ilike(appUsersTable.verifiedEmail, `%${search}%`))) : registered();
+    const term = `%${search}%`;
+    const where = search
+      ? and(
+          registered(),
+          or(
+            sql`LOWER(${appUsersTable.displayName}) LIKE LOWER(${term})`,
+            sql`LOWER(${appUsersTable.phone}) LIKE LOWER(${term})`,
+            sql`LOWER(${appUsersTable.verifiedEmail}) LIKE LOWER(${term})`,
+          ),
+        )
+      : registered();
     const [items, total] = await Promise.all([
       db.select({ user: appUsersTable, isOnline: active() }).from(appUsersTable).where(where)
         .orderBy(desc(appUsersTable.createdAt)).limit(pageSize).offset((page - 1) * pageSize),
       db.select({ n: count() }).from(appUsersTable).where(where),
     ]);
-    res.json({ items: items.map((row) => ({ ...serializeUser(row.user), isOnline: row.isOnline })),
+    res.json({ items: items.map((row) => ({ ...serializeUser(row.user), isOnline: Boolean(row.isOnline) })),
       total: Number(total[0]?.n ?? 0), page, pageSize });
   } catch (err) {
     logger.error({ err }, "admin/users error");
@@ -106,7 +116,7 @@ async function userDetail(id: string) {
     .where(and(eq(userLoginEventsTable.userId, id),
       gte(userLoginEventsTable.occurredAt, new Date(Date.now() - 90 * 24 * 60 * 60_000))))
     .orderBy(desc(userLoginEventsTable.occurredAt)).limit(50);
-  return { ...serializeUser(user.user), isOnline: user.isOnline,
+  return { ...serializeUser(user.user), isOnline: Boolean(user.isOnline),
     loginHistory: logins.map((row) => ({
       id: row.id, occurredAt: row.occurredAt.toISOString(), ip: row.ip,
       device: row.device, authMethod: row.authMethod, source: row.source,
@@ -129,13 +139,15 @@ router.patch("/admin/users/:userId", async (req, res) => {
     res.status(400).json({ error: "status must be active or suspended" }); return;
   }
   try {
-    const [updated] = await db.update(appUsersTable).set({ status: req.body.status })
-      .where(eq(appUsersTable.id, req.params.userId)).returning({ id: appUsersTable.id });
-    if (!updated) { res.status(404).json({ error: "User not found" }); return; }
+    const [existing] = await db.select({ id: appUsersTable.id }).from(appUsersTable)
+      .where(eq(appUsersTable.id, req.params.userId)).limit(1);
+    if (!existing) { res.status(404).json({ error: "User not found" }); return; }
+    await db.update(appUsersTable).set({ status: req.body.status })
+      .where(eq(appUsersTable.id, existing.id));
     if (req.body.status === "suspended") {
-      await db.delete(userPresenceTable).where(eq(userPresenceTable.userId, updated.id));
+      await db.delete(userPresenceTable).where(eq(userPresenceTable.userId, existing.id));
     }
-    res.json(await userDetail(updated.id));
+    res.json(await userDetail(existing.id));
   } catch (err) {
     logger.error({ err }, "admin/user update error");
     res.status(500).json({ error: "Unable to update user" });
@@ -174,14 +186,15 @@ router.post("/admin/preapproved-logins", async (req, res) => {
     return;
   }
   try {
-    const [item] = await db.insert(preapprovedLoginsTable)
-      .values({ kind, identifier, note: note || null })
-      .onConflictDoNothing()
-      .returning();
-    if (!item) { res.status(409).json({ error: "This login is already pre-approved" }); return; }
+    const id = randomUUID();
+    const createdAt = new Date();
+    const [insertResult] = await db.insert(preapprovedLoginsTable)
+      .ignore()
+      .values({ id, kind, identifier, note: note || null, createdAt });
+    if (!insertResult.affectedRows) { res.status(409).json({ error: "This login is already pre-approved" }); return; }
     res.status(201).json({
-      id: item.id, kind: item.kind, identifier: item.identifier,
-      note: item.note, createdAt: item.createdAt.toISOString(),
+      id, kind, identifier,
+      note: note || null, createdAt: createdAt.toISOString(),
     });
   } catch (err) {
     logger.error({ err }, "admin/preapproved-logins POST error");
@@ -191,10 +204,9 @@ router.post("/admin/preapproved-logins", async (req, res) => {
 
 router.delete("/admin/preapproved-logins/:id", async (req, res) => {
   try {
-    const [removed] = await db.delete(preapprovedLoginsTable)
-      .where(eq(preapprovedLoginsTable.id, req.params.id))
-      .returning({ id: preapprovedLoginsTable.id });
-    if (!removed) { res.status(404).json({ error: "Pre-approved login not found" }); return; }
+    const [deleteResult] = await db.delete(preapprovedLoginsTable)
+      .where(eq(preapprovedLoginsTable.id, req.params.id));
+    if (!deleteResult.affectedRows) { res.status(404).json({ error: "Pre-approved login not found" }); return; }
     res.status(204).end();
   } catch (err) {
     logger.error({ err }, "admin/preapproved-logins DELETE error");
@@ -250,7 +262,7 @@ router.post("/admin/blocked-ips", async (req, res) => {
     res.status(400).json({ error: "Provide a single valid IP and optional reason up to 500 characters" }); return;
   }
   try {
-    await db.insert(blockedIpsTable).values({ ip, reason: req.body.reason ?? null }).onConflictDoNothing();
+    await db.insert(blockedIpsTable).ignore().values({ ip, reason: req.body.reason ?? null });
     res.status(201).json({ ip });
   } catch (err) {
     logger.error({ err }, "admin/block IP error");

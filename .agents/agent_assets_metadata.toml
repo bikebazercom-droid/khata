@@ -140,3 +140,45 @@ mtime_ms = 1791110179486
 storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:439482f1-6578-43b8-9b74-2a0f15d228cf/ad84007f-7cf9-43fa-a981-646d9c2f3c05/9d74842d-a472-463b-ad41-171c552f17d4"
 storage_version_token = "1791110697491671"
 content_type = "audio/mpeg"
+
+[[outputs]]
+id = "dfJZvmncDSxVIpez4efpd"
+uri = "file://artifacts/khatabook-mobile/assets/images/icon.png"
+type = "image"
+title = "Banglakhata — matching Play Store icon"
+description = "Actual Google Play listing artwork, configured for the app launcher. An app update is required to change installed icons."
+logical_id = "616a9b06-ca63-41fa-91ed-c6ffbc77d9f8"
+content_hash = "sha256:8cd2dc966141e03e20654a4a6f408f8bab89b5c9b2f2c62228f6d6fa6c0774ac"
+size = 727579
+mtime_ms = 1795861862403
+storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:439482f1-6578-43b8-9b74-2a0f15d228cf/616a9b06-ca63-41fa-91ed-c6ffbc77d9f8/ccd0ee8c-7041-4cf1-a5f8-3189f7bc1271"
+storage_version_token = "1795861962258238"
+content_type = "image/png"
+
+[[outputs]]
+id = "45qBfIo3BYVwqyVyDcKQw"
+uri = "file://generated-artifacts/banglakhata-hostinger-mysql-migration.sql.zip"
+type = "unspecified"
+title = "BanglaKhata Hostinger MySQL Migration (.sql.zip)"
+description = "Complete MySQL schema + all 24 live Supabase tables (24 businesses, 28 users, 53 parties, 176 ledger entries, 98 linked transfer updates). Upload directly in Hostinger phpMyAdmin -> Import without unzipping."
+logical_id = "9399688f-2f90-4204-bd58-a8ccea715202"
+content_hash = "sha256:6b4441a6cf09f01aaf3e9822ff7d50f54b8e68a22b6c19b330276ef988175285"
+size = 249303
+mtime_ms = 1796898480039
+storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:439482f1-6578-43b8-9b74-2a0f15d228cf/9399688f-2f90-4204-bd58-a8ccea715202/6079fd33-5813-480b-9ca2-6565108ee746"
+storage_version_token = "1796898632562769"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "QByCK48I8hAosNU5k_Mo2"
+uri = "file://generated-artifacts/banglakhata-hostinger-mysql-migration-v2.sql.zip"
+type = "unspecified"
+title = "BanglaKhata Hostinger MySQL Migration v2 (.sql.zip)"
+description = "Fixed app_users.phone width (VARCHAR(191)) + full schema and all 24 live Supabase tables. Upload directly in phpMyAdmin -> Import without dropping existing tables."
+logical_id = "2cd4c988-b66a-4d5e-a01e-25a9dd92eec2"
+content_hash = "sha256:c75ca80f5b0feb9288a31b356eb3b43da1b7e9fa2fd1e281de033de2a9ca8847"
+size = 249440
+mtime_ms = 1796899389955
+storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:439482f1-6578-43b8-9b74-2a0f15d228cf/2cd4c988-b66a-4d5e-a01e-25a9dd92eec2/1c3efdef-e8bf-4e33-91ed-fee0d21d2308"
+storage_version_token = "1796899402744109"
+content_type = "application/octet-stream"

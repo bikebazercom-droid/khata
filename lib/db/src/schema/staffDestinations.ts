@@ -1,8 +1,9 @@
-import { pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { mysqlTable, varchar, datetime } from "drizzle-orm/mysql-core";
+import { randomUUID } from "node:crypto";
 
-export const staffDestinationsTable = pgTable('staff_destinations', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  businessId: text('business_id').notNull(),
-  name: text('name').notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
+export const staffDestinationsTable = mysqlTable("staff_destinations", {
+  id: varchar("id", { length: 36 }).primaryKey().$defaultFn(() => randomUUID()),
+  businessId: varchar("business_id", { length: 36 }).notNull(),
+  name: varchar("name", { length: 255 }).notNull(),
+  createdAt: datetime("created_at", { mode: "date", fsp: 3 }).notNull().$defaultFn(() => new Date()),
 });

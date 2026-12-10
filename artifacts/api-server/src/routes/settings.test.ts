@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import express from "express";
 import request from "supertest";
@@ -10,10 +11,9 @@ describe("business settings name synchronization", () => {
   const app = express();
 
   beforeAll(async () => {
-    const [business] = await db.insert(businessesTable)
-      .values({ name: `Settings test ${Date.now()}` })
-      .returning({ id: businessesTable.id });
-    businessId = business!.id;
+    businessId = randomUUID();
+    await db.insert(businessesTable)
+      .values({ id: businessId, name: `Settings test ${Date.now()}` });
     await db.insert(businessSettingsTable)
       .values({ businessId, storeName: "Before rename" });
 

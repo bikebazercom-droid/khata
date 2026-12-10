@@ -1,5 +1,5 @@
 import express, { type NextFunction, type Request, type Response } from "express";
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { eq, inArray } from "drizzle-orm";
@@ -66,12 +66,12 @@ describe("phone worker invitation and verified first sign-in", () => {
   beforeAll(async () => {
     phone = `017${Math.floor(Math.random() * 100_000_000).toString().padStart(8, "0")}`;
     normalized = `+88${phone}`;
-    const [business] = await db.insert(businessesTable).values({ name: "Phone worker invite test" }).returning();
-    businessId = business!.id;
-    const [party] = await db.insert(partiesTable).values({
-      businessId, name: "Assigned party", phone: "", role: "CUSTOMER",
-    }).returning();
-    partyId = party!.id;
+    businessId = randomUUID();
+    await db.insert(businessesTable).values({ id: businessId, name: "Phone worker invite test" });
+    partyId = randomUUID();
+    await db.insert(partiesTable).values({
+      id: partyId, businessId, name: "Assigned party", phone: "", role: "CUSTOMER",
+    });
   });
 
   afterAll(async () => {

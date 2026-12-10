@@ -1,5 +1,5 @@
 import express from "express";
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import request from "supertest";
 import jwt from "jsonwebtoken";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -39,15 +39,16 @@ describe("admin security and foreground presence", () => {
     const [existing] = await db.select().from(adminOtpConfigTable).limit(1);
     oldConfig = existing;
     if (!existing) {
-      const [created] = await db.insert(adminOtpConfigTable).values({ enabled: true }).returning();
-      createdConfigId = created!.id;
+      createdConfigId = randomUUID();
+      await db.insert(adminOtpConfigTable).values({ id: createdConfigId, enabled: true });
     }
-    const [business] = await db.insert(businessesTable).values({ name: "Admin security test" }).returning();
-    businessId = business!.id;
-    const [user] = await db.insert(appUsersTable).values({
+    businessId = randomUUID();
+    await db.insert(businessesTable).values({ id: businessId, name: "Admin security test" });
+    userId = randomUUID();
+    await db.insert(appUsersTable).values({
+      id: userId,
       businessId, phone: `+88017${Math.floor(Math.random() * 100_000_000).toString().padStart(8, "0")}`,
-    }).returning();
-    userId = user!.id;
+    });
     await db.insert(userBusinessesTable).values({ businessId, userId });
   });
   afterAll(async () => {

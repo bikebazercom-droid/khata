@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
@@ -13,12 +14,15 @@ import userRouter from "./user";
 
 describe("account deletion and client sign-out", () => {
   it("reads and updates a language preference scoped to the authenticated user", async () => {
-    const [business] = await db.insert(businessesTable).values({ name: "Language preference regression" }).returning();
-    const [user] = await db.insert(appUsersTable).values({
-      businessId: business!.id,
-      firebaseUid: `language-preference-${crypto.randomUUID()}`,
+    const business = { id: randomUUID() };
+    await db.insert(businessesTable).values({ id: business.id, name: "Language preference regression" });
+    const user = { id: randomUUID() };
+    await db.insert(appUsersTable).values({
+      id: user.id,
+      businessId: business.id,
+      firebaseUid: `language-preference-${randomUUID()}`,
       role: "owner",
-    }).returning();
+    });
 
     const app = express();
     app.use(express.json());
@@ -49,13 +53,16 @@ describe("account deletion and client sign-out", () => {
   });
 
   it("allows a clean phone re-signup after deleting the old account and session", async () => {
-    const [business] = await db.insert(businessesTable).values({ name: "Delete account regression" }).returning();
+    const business = { id: randomUUID() };
+    await db.insert(businessesTable).values({ id: business.id, name: "Delete account regression" });
     const phone = `+88017${Math.floor(Math.random() * 1_000_000_000).toString().padStart(9, "0")}`;
-    const [user] = await db.insert(appUsersTable).values({
-      businessId: business!.id,
+    const user = { id: randomUUID() };
+    await db.insert(appUsersTable).values({
+      id: user.id,
+      businessId: business.id,
       phone,
       role: "owner",
-    }).returning();
+    });
     await db.insert(userBusinessesTable).values({
       userId: user!.id,
       businessId: business!.id,
@@ -114,12 +121,15 @@ describe("account deletion and client sign-out", () => {
   });
 
   it("requires an exact account identity or DELETE before removing any records", async () => {
-    const [business] = await db.insert(businessesTable).values({ name: "Delete confirmation regression" }).returning();
-    const [user] = await db.insert(appUsersTable).values({
-      businessId: business!.id,
+    const business = { id: randomUUID() };
+    await db.insert(businessesTable).values({ id: business.id, name: "Delete confirmation regression" });
+    const user = { id: randomUUID() };
+    await db.insert(appUsersTable).values({
+      id: user.id,
+      businessId: business.id,
       phone: "+8801712345678",
       role: "owner",
-    }).returning();
+    });
 
     const app = express();
     app.use(express.json());
@@ -146,15 +156,18 @@ describe("account deletion and client sign-out", () => {
   });
 
   it("tombstones the Firebase identity and app data after a valid confirmation", async () => {
-    const [business] = await db.insert(businessesTable).values({ name: "Firebase account deletion regression" }).returning();
-    const firebaseUid = `delete-firebase-${crypto.randomUUID()}`;
-    const email = `delete-success-${crypto.randomUUID()}@example.test`;
-    const [user] = await db.insert(appUsersTable).values({
-      businessId: business!.id,
+    const business = { id: randomUUID() };
+    await db.insert(businessesTable).values({ id: business.id, name: "Firebase account deletion regression" });
+    const firebaseUid = `delete-firebase-${randomUUID()}`;
+    const email = `delete-success-${randomUUID()}@example.test`;
+    const user = { id: randomUUID() };
+    await db.insert(appUsersTable).values({
+      id: user.id,
+      businessId: business.id,
       firebaseUid,
       verifiedEmail: email,
       role: "owner",
-    }).returning();
+    });
     await db.insert(userBusinessesTable).values({
       userId: user!.id,
       businessId: business!.id,
@@ -186,12 +199,15 @@ describe("account deletion and client sign-out", () => {
   });
 
   it("rejects account deletion for staff without removing their business", async () => {
-    const [business] = await db.insert(businessesTable).values({ name: "Staff delete guard regression" }).returning();
-    const [user] = await db.insert(appUsersTable).values({
-      businessId: business!.id,
-      firebaseUid: `staff-delete-regression-${crypto.randomUUID()}`,
+    const business = { id: randomUUID() };
+    await db.insert(businessesTable).values({ id: business.id, name: "Staff delete guard regression" });
+    const user = { id: randomUUID() };
+    await db.insert(appUsersTable).values({
+      id: user.id,
+      businessId: business.id,
+      firebaseUid: `staff-delete-regression-${randomUUID()}`,
       role: "staff",
-    }).returning();
+    });
     await db.insert(userBusinessesTable).values({
       userId: user!.id,
       businessId: business!.id,

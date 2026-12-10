@@ -28,10 +28,18 @@ describe("monetary API validation", () => {
     }).success).toBe(false);
   });
 
-  it("recognizes PostgreSQL numeric overflow errors for a clear client response", () => {
+  it("recognizes MySQL and PostgreSQL numeric overflow errors for a clear client response", () => {
+    expect(isDatabaseNumericOverflow(Object.assign(new Error("Out of range value"), {
+      code: "ER_WARN_DATA_OUT_OF_RANGE",
+      errno: 1264,
+      sqlState: "22003",
+    }))).toBe(true);
+    expect(isDatabaseNumericOverflow({ cause: { errno: 1264 } })).toBe(true);
+    expect(isDatabaseNumericOverflow({ cause: { sqlState: "22003" } })).toBe(true);
     expect(isDatabaseNumericOverflow(Object.assign(new Error("numeric out of range"), {
       code: "22003",
     }))).toBe(true);
+    expect(isDatabaseNumericOverflow({ code: "ER_DUP_ENTRY", errno: 1062 })).toBe(false);
     expect(isDatabaseNumericOverflow({ code: "23505" })).toBe(false);
   });
 });

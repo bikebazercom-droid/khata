@@ -3,7 +3,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'wouter';
 import { authMeQueryKey } from '@/lib/authQueryKeys';
 import { signOutFirebase } from '@/lib/firebaseClient';
-import { signOutSupabase } from '@/lib/supabaseAuth';
 import { phoneLogout } from '@/lib/phoneAuth';
 import { clearOfflineIdentity, markLocalLogoutPending } from '@/lib/offlineSession';
 import { clearAllPendingUploads } from '@/lib/pendingUploads';
@@ -26,7 +25,6 @@ export function StaffAccessRemovedScreen() {
     logout.current ??= Promise.allSettled([
       phoneLogout(),
       signOutFirebase(),
-      signOutSupabase(),
     ]);
     void logout.current.then(() => {
       if (!active) return;

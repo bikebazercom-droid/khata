@@ -1,5 +1,4 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { ensureSupabaseAppSession } from '@/lib/supabaseAuth';
 import { Switch, Route, useLocation, Router as WouterRouter, Redirect } from 'wouter';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Toaster, toast } from 'sonner';
@@ -354,10 +353,7 @@ function AuthCacheInvalidator() {
   } | null>(null);
   const { data: me, isError, error } = useQuery({
     queryKey: authMeQueryKey(),
-    queryFn: async () => {
-      await ensureSupabaseAppSession();
-      return fetchMe();
-    },
+    queryFn: () => fetchMe(),
     enabled: true,
     retry: false,
     staleTime: 0,

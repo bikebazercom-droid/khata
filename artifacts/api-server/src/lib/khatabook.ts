@@ -1,4 +1,5 @@
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { and, eq, sql } from "drizzle-orm";
 import {
   db,
   businessSettingsTable,
@@ -13,15 +14,23 @@ export async function getOrCreateBusinessSettings(businessId: string) {
   const [existing] = await db
     .select()
     .from(businessSettingsTable)
-    .where(eq(businessSettingsTable.businessId, businessId));
+    .where(eq(businessSettingsTable.businessId, businessId))
+    .limit(1);
   if (existing) {
     return existing;
   }
 
-  const [created] = await db
+  const id = randomUUID();
+  await db
     .insert(businessSettingsTable)
-    .values({ businessId })
-    .returning();
+    .ignore()
+    .values({ id, businessId });
+
+  const [created] = await db
+    .select()
+    .from(businessSettingsTable)
+    .where(eq(businessSettingsTable.businessId, businessId))
+    .limit(1);
 
   return created!;
 }
@@ -88,7 +97,7 @@ export function applyPartyFilters(
     conditions.push(eq(partiesTable.role, role));
   }
   if (search) {
-    conditions.push(sql`${partiesTable.name} ilike ${"%" + search + "%"}` as any);
+    conditions.push(sql`LOWER(${partiesTable.name}) LIKE LOWER(${"%" + search + "%"})` as any);
   }
   return and(...conditions);
 }

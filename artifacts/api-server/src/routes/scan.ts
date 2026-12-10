@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import multer from "multer";
 import { openai } from "@workspace/integrations-openai-ai-server";
@@ -215,9 +216,11 @@ router.post("/scan/bulk-save", async (req, res): Promise<void> => {
       // party within the same batch stack their balances correctly.
       partyMap.set(item.partyId, { ...party, currentBalance, balanceType });
 
-      const [entry] = await tx
+      const entryId = randomUUID();
+      await tx
         .insert(ledgerEntriesTable)
         .values({
+          id: entryId,
           partyId: item.partyId,
           createdByUserId: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)
             ? userId
@@ -227,8 +230,12 @@ router.post("/scan/bulk-save", async (req, res): Promise<void> => {
           description: item.note ?? "",
           dueDate: null,
           createdAt: now,
-        })
-        .returning();
+        });
+      const [entry] = await tx
+        .select()
+        .from(ledgerEntriesTable)
+        .where(eq(ledgerEntriesTable.id, entryId))
+        .limit(1);
 
       await tx
         .update(partiesTable)

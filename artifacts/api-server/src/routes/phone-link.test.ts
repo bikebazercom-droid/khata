@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import express from "express";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -56,23 +57,23 @@ describe("authenticated owner phone linking", () => {
   app.use(authRouter);
 
   beforeAll(async () => {
-    const [business] = await db.insert(businessesTable).values({ name: "Phone link test" }).returning();
-    businessId = business!.id;
-    const [owner] = await db.insert(appUsersTable).values({
+    businessId = randomUUID();
+    await db.insert(businessesTable).values({ id: businessId, name: "Phone link test" });
+    ownerId = randomUUID();
+    await db.insert(appUsersTable).values({
+      id: ownerId,
       businessId,
       phone: currentPhone,
       role: "owner",
       firebaseUid: `phone-link-${Date.now()}`,
-    }).returning();
-    ownerId = owner!.id;
+    });
     authState.userId = ownerId;
-    const [otherOwner] = await db.insert(appUsersTable).values({
+    await db.insert(appUsersTable).values({
       businessId,
       phone: alreadyUsedPhone,
       role: "owner",
       firebaseUid: `phone-link-other-${Date.now()}`,
-    }).returning();
-    expect(otherOwner).toBeTruthy();
+    });
   });
 
   afterAll(async () => {

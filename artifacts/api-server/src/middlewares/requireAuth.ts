@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Request, Response, NextFunction } from "express";
 import { eq, isNull, isNotNull, and, inArray, lt, sql } from "drizzle-orm";
 import jwt from "jsonwebtoken";
@@ -14,6 +15,7 @@ import {
   type AppUser,
 } from "@workspace/db";
 import { createPersonalBookForRemovedStaff } from "../lib/releasedStaff";
+import { withLockedMysqlTransaction } from "../lib/mysqlHelpers";
 import { clientIp } from "./ipBlock";
 import { deviceDescription, recordFailedLoginAttempt } from "../lib/authTelemetry";
 import { hashDeletedAccountIdentity } from "../lib/deletedAccountIdentity";
@@ -49,8 +51,8 @@ export async function ensureDefaultBusiness(): Promise<void> {
       if (!seedBusiness) {
         await tx
           .insert(businessesTable)
-          .values({ id: SEED_BUSINESS_ID, name: "আমার খাতা" })
-          .onConflictDoNothing({ target: businessesTable.id });
+          .ignore()
+          .values({ id: SEED_BUSINESS_ID, name: "আমার খাতা" });
       }
 
       const [confirmedSeedBusiness] = await tx
@@ -84,8 +86,8 @@ export async function ensureDefaultBusiness(): Promise<void> {
         if (user.workerAccessDeletedAt) continue;
         await tx
           .insert(userBusinessesTable)
-          .values({ userId: user.id, businessId: user.businessId })
-          .onConflictDoNothing();
+          .ignore()
+          .values({ userId: user.id, businessId: user.businessId });
       }
     });
   } catch (err) {
@@ -98,8 +100,8 @@ export async function ensureDefaultBusiness(): Promise<void> {
 async function linkUserBusiness(userId: string, businessId: string) {
   await db
     .insert(userBusinessesTable)
-    .values({ userId, businessId })
-    .onConflictDoNothing();
+    .ignore()
+    .values({ userId, businessId });
 }
 
 async function claimWorkerInvite(
@@ -121,24 +123,35 @@ async function claimWorkerInvite(
       .for("update").limit(1);
     if (!invite) return null;
     if (existing && (existing.businessId !== invite.businessId || existing.role !== "staff")) return null;
-    const [staff] = existing ? await tx.update(appUsersTable).set({
-      workerAccessDeletedAt: null, status: "active", adjustmentPartyIds: [],
-      ...(identity.firebaseUid ? { firebaseUid: identity.firebaseUid } : {}),
-      ...(identity.supabaseUid ? { supabaseUid: identity.supabaseUid } : {}),
-    }).where(and(eq(appUsersTable.id, existing.id), eq(appUsersTable.status, "suspended"),
-      isNotNull(appUsersTable.workerAccessDeletedAt)))
-      .returning() : await tx.insert(appUsersTable).values({
-      firebaseUid: identity.firebaseUid,
-      supabaseUid: identity.supabaseUid,
-      verifiedEmail: identity.email,
-      phone: identity.phone,
-      businessId: invite.businessId,
-      role: "staff",
-    }).returning();
-    if (!staff) return null;
-    await tx.delete(workerPartyAssignmentsTable).where(eq(workerPartyAssignmentsTable.userId, staff.id));
+    let staffId: string;
+    if (existing) {
+      await tx.update(appUsersTable).set({
+        workerAccessDeletedAt: null, status: "active", adjustmentPartyIds: [],
+        ...(identity.firebaseUid ? { firebaseUid: identity.firebaseUid } : {}),
+        ...(identity.supabaseUid ? { supabaseUid: identity.supabaseUid } : {}),
+      }).where(and(eq(appUsersTable.id, existing.id), eq(appUsersTable.status, "suspended"),
+        isNotNull(appUsersTable.workerAccessDeletedAt)));
+      const [restored] = await tx.select().from(appUsersTable)
+        .where(and(eq(appUsersTable.id, existing.id), eq(appUsersTable.status, "active"), isNull(appUsersTable.workerAccessDeletedAt)))
+        .limit(1);
+      if (!restored) return null;
+      staffId = restored.id;
+    } else {
+      staffId = randomUUID();
+      await tx.insert(appUsersTable).values({
+        id: staffId,
+        firebaseUid: identity.firebaseUid,
+        supabaseUid: identity.supabaseUid,
+        verifiedEmail: identity.email,
+        phone: identity.phone,
+        businessId: invite.businessId,
+        role: "staff",
+      });
+    }
+    await tx.delete(workerPartyAssignmentsTable).where(eq(workerPartyAssignmentsTable.userId, staffId));
     await tx.insert(userBusinessesTable)
-      .values({ userId: staff!.id, businessId: invite.businessId }).onConflictDoNothing();
+      .ignore()
+      .values({ userId: staffId, businessId: invite.businessId });
     const eligiblePartyIds = invite.partyIds.length
       ? await tx.select({ id: partiesTable.id }).from(partiesTable).where(and(
         eq(partiesTable.businessId, invite.businessId),
@@ -146,25 +159,32 @@ async function claimWorkerInvite(
       ))
       : [];
     if (eligiblePartyIds.length) {
-      await tx.insert(workerPartyAssignmentsTable).values(eligiblePartyIds.map(({ id }) => ({
-        userId: staff!.id, partyId: id,
-      }))).onConflictDoNothing();
+      await tx.insert(workerPartyAssignmentsTable).ignore().values(eligiblePartyIds.map(({ id }) => ({
+        userId: staffId, partyId: id,
+      })));
     }
     const eligibleTargets = invite.adjustmentPartyIds.length
       ? await tx.select({ id: partiesTable.id }).from(partiesTable).where(and(
         eq(partiesTable.businessId, invite.businessId), inArray(partiesTable.id, invite.adjustmentPartyIds),
       )) : [];
-    const [updatedStaff] = await tx.update(appUsersTable).set({
+    await tx.update(appUsersTable).set({
       adjustmentPartyIds: eligibleTargets.map((p) => p.id),
-    }).where(eq(appUsersTable.id, staff.id)).returning();
-    const [claimedInvite] = await tx.update(workerInvitesTable).set({
+    }).where(eq(appUsersTable.id, staffId));
+    const [updatedStaff] = await tx.select().from(appUsersTable)
+      .where(eq(appUsersTable.id, staffId)).limit(1);
+    await tx.update(workerInvitesTable).set({
       status: "claimed",
+      pendingEmail: null,
+      pendingPhone: null,
       claimedAt: new Date(),
-      claimedUserId: staff!.id,
+      claimedUserId: staffId,
     }).where(and(
       eq(workerInvitesTable.id, invite.id),
       eq(workerInvitesTable.status, "pending"),
-    )).returning({ id: workerInvitesTable.id });
+    ));
+    const [claimedInvite] = await tx.select({ id: workerInvitesTable.id }).from(workerInvitesTable)
+      .where(and(eq(workerInvitesTable.id, invite.id), eq(workerInvitesTable.status, "claimed"), eq(workerInvitesTable.claimedUserId, staffId)))
+      .limit(1);
     if (!claimedInvite) throw new Error("Worker invitation is no longer pending");
     return updatedStaff!;
   });
@@ -219,32 +239,36 @@ export async function getOrCreateFirebaseUser(
     if (existing.firebaseUid && existing.firebaseUid !== firebaseUid) {
       throw new Error("This account is already linked to another Google identity");
     }
-    const [linked] = await db.update(appUsersTable)
+    await db.update(appUsersTable)
       .set({ firebaseUid })
-      .where(eq(appUsersTable.id, existing.id))
-      .returning();
+      .where(eq(appUsersTable.id, existing.id));
+    const [linked] = await db.select().from(appUsersTable)
+      .where(eq(appUsersTable.id, existing.id)).limit(1);
     await linkUserBusiness(existing.id, existing.businessId);
     return linked!;
   }
 
   const invitedStaff = await claimWorkerInvite({ email, firebaseUid });
   if (invitedStaff) return invitedStaff;
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`firebase:${firebaseUid}`}))`);
-    const [concurrentUser] = await tx.select().from(appUsersTable)
-      .where(eq(appUsersTable.firebaseUid, firebaseUid)).limit(1);
-    if (concurrentUser) return concurrentUser;
-    // Public registrations must never inherit the reserved legacy ledger.
-    const name = "আমার খাতা";
-    const [business] = await tx.insert(businessesTable).values({ name }).returning();
-    const businessId = business!.id;
-    await tx.insert(businessSettingsTable).values({ businessId, storeName: name });
-    const [user] = await tx.insert(appUsersTable).values({
-      firebaseUid, verifiedEmail: email, displayName: displayName?.trim() || null,
-      businessId, role: "owner",
-    }).returning();
-    await tx.insert(userBusinessesTable).values({ userId: user!.id, businessId });
-    return user!;
+  return withLockedMysqlTransaction(`firebase:${firebaseUid}`, async (tx) => {
+      const [concurrentUser] = await tx.select().from(appUsersTable)
+        .where(eq(appUsersTable.firebaseUid, firebaseUid)).limit(1);
+      if (concurrentUser) return concurrentUser;
+      // Public registrations must never inherit the reserved legacy ledger.
+      const name = "আমার খাতা";
+      const businessId = randomUUID();
+      await tx.insert(businessesTable).values({ id: businessId, name });
+      await tx.insert(businessSettingsTable).values({ id: randomUUID(), businessId, storeName: name });
+      const userId = randomUUID();
+      await tx.insert(appUsersTable).values({
+        id: userId,
+        firebaseUid, verifiedEmail: email, displayName: displayName?.trim() || null,
+        businessId, role: "owner",
+      });
+      await tx.insert(userBusinessesTable).values({ userId, businessId });
+      const [user] = await tx.select().from(appUsersTable)
+        .where(eq(appUsersTable.id, userId)).limit(1);
+      return user!;
   });
 }
 
@@ -295,10 +319,11 @@ export async function getOrCreateSupabaseUser(
     if (existing.supabaseUid && existing.supabaseUid !== supabaseUid) {
       throw new Error("This account is already linked to another Supabase identity");
     }
-    const [linked] = await db.update(appUsersTable)
+    await db.update(appUsersTable)
       .set({ supabaseUid })
-      .where(eq(appUsersTable.id, existing.id))
-      .returning();
+      .where(eq(appUsersTable.id, existing.id));
+    const [linked] = await db.select().from(appUsersTable)
+      .where(eq(appUsersTable.id, existing.id)).limit(1);
     await linkUserBusiness(existing.id, existing.businessId);
     return linked!;
   }
@@ -307,28 +332,30 @@ export async function getOrCreateSupabaseUser(
   if (invitedStaff) return invitedStaff;
   // Public Google sign-ups always start with an empty book, never the
   // reserved business that may still contain data from before sign-in.
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`supabase-signup:${supabaseUid}`}, 0))`);
-    const [concurrentUser] = await tx.select().from(appUsersTable)
-      .where(eq(appUsersTable.supabaseUid, supabaseUid)).limit(1);
-    if (concurrentUser) return concurrentUser;
+  return withLockedMysqlTransaction(`supabase-signup:${supabaseUid}`, async (tx) => {
+      const [concurrentUser] = await tx.select().from(appUsersTable)
+        .where(eq(appUsersTable.supabaseUid, supabaseUid)).limit(1);
+      if (concurrentUser) return concurrentUser;
 
-    // Use a default name so web Google users can enter the dashboard without
-    // the blocking first-book naming step. They can rename it at any time.
-    const bookName = "আমার খাতা";
-    const [business] = await tx.insert(businessesTable).values({ name: bookName })
-      .returning({ id: businessesTable.id });
-    const businessId = business!.id;
-    await tx.insert(businessSettingsTable).values({ businessId, storeName: bookName });
-    const [user] = await tx.insert(appUsersTable).values({
-      supabaseUid,
-      verifiedEmail: email,
-      displayName: displayName?.trim() || null,
-      businessId,
-      role: "owner",
-    }).returning();
-    await tx.insert(userBusinessesTable).values({ userId: user!.id, businessId });
-    return user!;
+      // Use a default name so web Google users can enter the dashboard without
+      // the blocking first-book naming step. They can rename it at any time.
+      const bookName = "আমার খাতা";
+      const businessId = randomUUID();
+      await tx.insert(businessesTable).values({ id: businessId, name: bookName });
+      await tx.insert(businessSettingsTable).values({ id: randomUUID(), businessId, storeName: bookName });
+      const userId = randomUUID();
+      await tx.insert(appUsersTable).values({
+        id: userId,
+        supabaseUid,
+        verifiedEmail: email,
+        displayName: displayName?.trim() || null,
+        businessId,
+        role: "owner",
+      });
+      await tx.insert(userBusinessesTable).values({ userId, businessId });
+      const [user] = await tx.select().from(appUsersTable)
+        .where(eq(appUsersTable.id, userId)).limit(1);
+      return user!;
   });
 }
 
@@ -350,21 +377,23 @@ export async function getOrCreatePhoneUser(
 
   const staff = await claimWorkerInvite({ phone });
   if (staff) return staff;
-  return db.transaction(async (tx) => {
-    // Serialize first sign-ins for the same verified number. A retry must not
-    // leave an orphan business or fail a unique-phone constraint.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`phone:${phone}`}))`);
-    const [concurrentUser] = await tx.select().from(appUsersTable)
-      .where(eq(appUsersTable.phone, phone)).limit(1);
-    if (concurrentUser) return concurrentUser;
-    const name = "আমার খাতা";
-    const [business] = await tx.insert(businessesTable).values({ name }).returning();
-    const businessId = business!.id;
-    await tx.insert(businessSettingsTable).values({ businessId, storeName: name });
-    const [user] = await tx.insert(appUsersTable)
-      .values({ phone, businessId, role: "owner" }).returning();
-    await tx.insert(userBusinessesTable).values({ userId: user!.id, businessId });
-    return user!;
+  // Serialize first sign-ins for the same verified number. A retry must not
+  // leave an orphan business or fail a unique-phone constraint.
+  return withLockedMysqlTransaction(`phone:${phone}`, async (tx) => {
+      const [concurrentUser] = await tx.select().from(appUsersTable)
+        .where(eq(appUsersTable.phone, phone)).limit(1);
+      if (concurrentUser) return concurrentUser;
+      const name = "আমার খাতা";
+      const businessId = randomUUID();
+      await tx.insert(businessesTable).values({ id: businessId, name });
+      await tx.insert(businessSettingsTable).values({ id: randomUUID(), businessId, storeName: name });
+      const userId = randomUUID();
+      await tx.insert(appUsersTable)
+        .values({ id: userId, phone, businessId, role: "owner" });
+      await tx.insert(userBusinessesTable).values({ userId, businessId });
+      const [user] = await tx.select().from(appUsersTable)
+        .where(eq(appUsersTable.id, userId)).limit(1);
+      return user!;
   });
 }
 
@@ -564,12 +593,12 @@ export async function requireAuth(
       // Ensure a stable dev user exists (idempotent, uses fixed UUID).
       await db
         .insert(appUsersTable)
-        .values({ id: DEV_USER_ID, businessId: SEED_BUSINESS_ID, role: "owner" })
-        .onConflictDoNothing();
+        .ignore()
+        .values({ id: DEV_USER_ID, businessId: SEED_BUSINESS_ID, role: "owner" });
       await db
         .insert(userBusinessesTable)
-        .values({ userId: DEV_USER_ID, businessId: SEED_BUSINESS_ID })
-        .onConflictDoNothing();
+        .ignore()
+        .values({ userId: DEV_USER_ID, businessId: SEED_BUSINESS_ID });
       const [devUser] = await db.select().from(appUsersTable)
         .where(eq(appUsersTable.id, DEV_USER_ID)).limit(1);
       if (!devUser || devUser.status !== "active") {

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { eq } from "drizzle-orm";
 import {
@@ -124,30 +125,37 @@ router.put("/admin/report-branding", requireAdmin as any, async (req, res): Prom
       .from(downloadConfigsTable)
       .limit(1);
     const updatedAt = new Date();
-    const [row] = existing
-      ? await db
-          .update(downloadConfigsTable)
-          .set({
-            websiteUrl: input.websiteUrl,
-            androidStoreUrl: input.playStoreUrl,
-            iosStoreUrl: input.appleStoreUrl,
-            supportPhone: input.supportPhone,
-            supportEmail: input.supportEmail,
-            updatedAt,
-          })
-          .where(eq(downloadConfigsTable.id, existing.id))
-          .returning()
-      : await db
-          .insert(downloadConfigsTable)
-          .values({
-            websiteUrl: input.websiteUrl,
-            androidStoreUrl: input.playStoreUrl,
-            iosStoreUrl: input.appleStoreUrl,
-            supportPhone: input.supportPhone,
-            supportEmail: input.supportEmail,
-            updatedAt,
-          })
-          .returning();
+    const targetId = existing?.id ?? randomUUID();
+    if (existing) {
+      await db
+        .update(downloadConfigsTable)
+        .set({
+          websiteUrl: input.websiteUrl,
+          androidStoreUrl: input.playStoreUrl,
+          iosStoreUrl: input.appleStoreUrl,
+          supportPhone: input.supportPhone,
+          supportEmail: input.supportEmail,
+          updatedAt,
+        })
+        .where(eq(downloadConfigsTable.id, targetId));
+    } else {
+      await db
+        .insert(downloadConfigsTable)
+        .values({
+          id: targetId,
+          websiteUrl: input.websiteUrl,
+          androidStoreUrl: input.playStoreUrl,
+          iosStoreUrl: input.appleStoreUrl,
+          supportPhone: input.supportPhone,
+          supportEmail: input.supportEmail,
+          updatedAt,
+        });
+    }
+    const [row] = await db
+      .select(reportBrandingColumns)
+      .from(downloadConfigsTable)
+      .where(eq(downloadConfigsTable.id, targetId))
+      .limit(1);
 
     res.json(UpdateAdminReportBrandingResponse.parse(adminReportBranding(row)));
   } catch (err) {

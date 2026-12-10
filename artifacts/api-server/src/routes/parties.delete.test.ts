@@ -18,10 +18,8 @@ import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import express, { type Request, type Response, type NextFunction } from "express";
 import request from "supertest";
-import { drizzle } from "drizzle-orm/node-postgres";
-import pg from "pg";
-import * as schema from "@workspace/db";
 import {
+  db as testDb,
   partiesTable,
   ledgerEntriesTable,
   ledgerRequestReceiptsTable,
@@ -32,15 +30,6 @@ import partiesRouter from "./parties";
 import type { AuthenticatedRequest } from "../middlewares/requireAuth";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-const { Pool } = pg;
-
-if (!process.env.DATABASE_URL) {
-  throw new Error("DATABASE_URL must be set to run integration tests");
-}
-
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-const testDb = drizzle(pool, { schema });
 
 /**
  * Converts the unsigned balance pair stored on a party row to a signed number
@@ -102,11 +91,10 @@ let businessId: string;
 
 beforeAll(async () => {
   // Create an isolated business for this entire test run.
-  const [biz] = await testDb
+  businessId = randomUUID();
+  await testDb
     .insert(businessesTable)
-    .values({ name: "Test Business" })
-    .returning();
-  businessId = biz!.id;
+    .values({ id: businessId, name: "Test Business" });
 });
 
 afterAll(async () => {
@@ -118,8 +106,6 @@ afterAll(async () => {
   await testDb
     .delete(businessesTable)
     .where(eq(businessesTable.id, businessId));
-
-  await pool.end();
 });
 
 // ─── Suite helpers ────────────────────────────────────────────────────────────
@@ -132,18 +118,20 @@ async function createParty(opts: {
   const signed = opts.signedBalance ?? 0;
   const balanceType = signed < 0 ? "YOU_WILL_GIVE" : "YOU_WILL_GET";
   const currentBalance = Math.abs(signed).toFixed(2);
+  const id = randomUUID();
 
-  const [party] = await testDb
+  await testDb
     .insert(partiesTable)
     .values({
+      id,
       businessId,
       name: opts.name,
       phone: "",
       role: opts.role ?? "CUSTOMER",
       currentBalance,
       balanceType,
-    })
-    .returning();
+    });
+  const [party] = await testDb.select().from(partiesTable).where(eq(partiesTable.id, id));
   return party!;
 }
 
@@ -154,10 +142,13 @@ async function createEntry(opts: {
   isTransfer?: boolean;
   transferPartyId?: string;
   linkedEntryId?: string;
+  billImage?: string | null;
 }) {
-  const [entry] = await testDb
+  const id = randomUUID();
+  await testDb
     .insert(ledgerEntriesTable)
     .values({
+      id,
       partyId: opts.partyId,
       type: opts.type,
       amount: opts.amount.toFixed(2),
@@ -165,8 +156,9 @@ async function createEntry(opts: {
       isTransfer: opts.isTransfer ?? false,
       transferPartyId: opts.transferPartyId ?? null,
       linkedEntryId: opts.linkedEntryId ?? null,
-    })
-    .returning();
+      billImage: opts.billImage ?? null,
+    });
+  const [entry] = await testDb.select().from(ledgerEntriesTable).where(eq(ledgerEntriesTable.id, id));
   return entry!;
 }
 
@@ -435,11 +427,10 @@ describe("DELETE /parties/:partyId/entries/:entryId — cross-business transfer"
   let otherBusinessId: string;
 
   beforeAll(async () => {
-    const [biz] = await testDb
+    otherBusinessId = randomUUID();
+    await testDb
       .insert(businessesTable)
-      .values({ name: "Other Business Cross-Biz" })
-      .returning();
-    otherBusinessId = biz!.id;
+      .values({ id: otherBusinessId, name: "Other Business Cross-Biz" });
   });
 
   afterAll(async () => {
@@ -463,17 +454,18 @@ describe("DELETE /parties/:partyId/entries/:entryId — cross-business transfer"
       const partyA = await createParty({ name: "Cross-Biz A", signedBalance: 500 });
 
       // Party B belongs to Business B (a completely different business).
-      const [partyB] = await testDb
+      const partyB = { id: randomUUID() };
+      await testDb
         .insert(partiesTable)
         .values({
+          id: partyB.id,
           businessId: otherBusinessId,
           name: "Cross-Biz B",
           phone: "",
           role: "CUSTOMER",
           currentBalance: "500.00",
           balanceType: "YOU_WILL_GIVE",
-        })
-        .returning();
+        });
 
       // Primary entry on Party A.
       const entryA = await createEntry({
@@ -481,23 +473,24 @@ describe("DELETE /parties/:partyId/entries/:entryId — cross-business transfer"
         type: "YOU_GAVE",
         amount: 500,
         isTransfer: true,
-        transferPartyId: partyB!.id,
+        transferPartyId: partyB.id,
       });
 
       // Counter entry on Party B (different business).
-      const [entryB] = await testDb
+      const entryB = { id: randomUUID() };
+      await testDb
         .insert(ledgerEntriesTable)
         .values({
-          partyId: partyB!.id,
+          id: entryB.id,
+          partyId: partyB.id,
           type: "YOU_GOT",
           amount: "500.00",
           description: "cross-biz counter",
           isTransfer: true,
           transferPartyId: partyA.id,
-        })
-        .returning();
+        });
 
-      await crossLink(entryA.id, entryB!.id);
+      await crossLink(entryA.id, entryB.id);
 
       // Delete the primary entry as Business A.
       const res = await request(app)
@@ -526,37 +519,39 @@ describe("DELETE /parties/:partyId/entries/:entryId — cross-business transfer"
     const app = makeApp(businessId);
 
     const partyA2 = await createParty({ name: "Cross-Biz A2", signedBalance: 250 });
-    const [partyB2] = await testDb
+    const partyB2 = { id: randomUUID() };
+    await testDb
       .insert(partiesTable)
       .values({
+        id: partyB2.id,
         businessId: otherBusinessId,
         name: "Cross-Biz B2",
         phone: "",
         role: "CUSTOMER",
         currentBalance: "250.00",
         balanceType: "YOU_WILL_GIVE",
-      })
-      .returning();
+      });
 
     const entryA2 = await createEntry({
       partyId: partyA2.id,
       type: "YOU_GAVE",
       amount: 250,
       isTransfer: true,
-      transferPartyId: partyB2!.id,
+      transferPartyId: partyB2.id,
     });
-    const [entryB2] = await testDb
+    const entryB2 = { id: randomUUID() };
+    await testDb
       .insert(ledgerEntriesTable)
       .values({
-        partyId: partyB2!.id,
+        id: entryB2.id,
+        partyId: partyB2.id,
         type: "YOU_GOT",
         amount: "250.00",
         description: "cross-biz counter 2",
         isTransfer: true,
         transferPartyId: partyA2.id,
-      })
-      .returning();
-    await crossLink(entryA2.id, entryB2!.id);
+      });
+    await crossLink(entryA2.id, entryB2.id);
 
     // Record Party B2's balance before the delete.
     const partyB2Before = await fetchParty(partyB2!.id);
@@ -641,16 +636,12 @@ describe("DELETE /parties/:partyId/entries/:entryId — bill photo cleanup", () 
     const party = await createParty({ name: "Single Entry Photo Party", signedBalance: 100 });
 
     // Insert entry directly so we can attach a billImage path.
-    const [entry] = await testDb
-      .insert(ledgerEntriesTable)
-      .values({
-        partyId: party.id,
-        type: "YOU_GAVE",
-        amount: "100.00",
-        description: "entry with photo",
-        billImage: "/objects/uploads/uuid-single-111",
-      })
-      .returning();
+    const entry = await createEntry({
+      partyId: party.id,
+      type: "YOU_GAVE",
+      amount: 100,
+      billImage: "/objects/uploads/uuid-single-111",
+    });
 
     const res = await request(app)
       .delete(`/parties/${party.id}/entries/${entry!.id}`)
@@ -677,16 +668,12 @@ describe("DELETE /parties/:partyId/entries/:entryId — bill photo cleanup", () 
 
     const party = await createParty({ name: "Single Entry Storage Fail", signedBalance: 200 });
 
-    const [entry] = await testDb
-      .insert(ledgerEntriesTable)
-      .values({
-        partyId: party.id,
-        type: "YOU_GAVE",
-        amount: "200.00",
-        description: "entry with photo",
-        billImage: "/objects/uploads/uuid-single-222",
-      })
-      .returning();
+    const entry = await createEntry({
+      partyId: party.id,
+      type: "YOU_GAVE",
+      amount: 200,
+      billImage: "/objects/uploads/uuid-single-222",
+    });
 
     // Storage failure must not bubble up as an HTTP error.
     const res = await request(app)
@@ -724,16 +711,12 @@ describe("DELETE /parties/:partyId/entries/:entryId — bill photo cleanup", () 
 
     const party = await createParty({ name: "Log Error Normal Delete Party", signedBalance: 300 });
 
-    const [entry] = await testDb
-      .insert(ledgerEntriesTable)
-      .values({
-        partyId: party.id,
-        type: "YOU_GAVE",
-        amount: "300.00",
-        description: "entry with photo for log test",
-        billImage: "/objects/uploads/uuid-log-normal-delete",
-      })
-      .returning();
+    const entry = await createEntry({
+      partyId: party.id,
+      type: "YOU_GAVE",
+      amount: 300,
+      billImage: "/objects/uploads/uuid-log-normal-delete",
+    });
 
     await request(appWithLogger)
       .delete(`/parties/${party.id}/entries/${entry!.id}`)
@@ -788,31 +771,23 @@ describe("DELETE /parties/:partyId/entries/:entryId — transfer bill photo clea
     const partyB = await createParty({ name: "Transfer Photo B", signedBalance: -250 });
 
     // Insert both entries directly so we can attach billImage paths.
-    const [entryA] = await testDb
-      .insert(ledgerEntriesTable)
-      .values({
-        partyId: partyA.id,
-        type: "YOU_GAVE",
-        amount: "250.00",
-        description: "transfer with photo A",
-        isTransfer: true,
-        transferPartyId: partyB.id,
-        billImage: "/objects/uploads/uuid-transfer-primary",
-      })
-      .returning();
+    const entryA = await createEntry({
+      partyId: partyA.id,
+      type: "YOU_GAVE",
+      amount: 250,
+      isTransfer: true,
+      transferPartyId: partyB.id,
+      billImage: "/objects/uploads/uuid-transfer-primary",
+    });
 
-    const [entryB] = await testDb
-      .insert(ledgerEntriesTable)
-      .values({
-        partyId: partyB.id,
-        type: "YOU_GOT",
-        amount: "250.00",
-        description: "transfer with photo B",
-        isTransfer: true,
-        transferPartyId: partyA.id,
-        billImage: "/objects/uploads/uuid-transfer-counter",
-      })
-      .returning();
+    const entryB = await createEntry({
+      partyId: partyB.id,
+      type: "YOU_GOT",
+      amount: 250,
+      isTransfer: true,
+      transferPartyId: partyA.id,
+      billImage: "/objects/uploads/uuid-transfer-counter",
+    });
 
     await crossLink(entryA!.id, entryB!.id);
 
@@ -847,31 +822,23 @@ describe("DELETE /parties/:partyId/entries/:entryId — transfer bill photo clea
     const partyA = await createParty({ name: "Transfer Photo Fail A", signedBalance: 100 });
     const partyB = await createParty({ name: "Transfer Photo Fail B", signedBalance: -100 });
 
-    const [entryA] = await testDb
-      .insert(ledgerEntriesTable)
-      .values({
-        partyId: partyA.id,
-        type: "YOU_GAVE",
-        amount: "100.00",
-        description: "transfer photo fail A",
-        isTransfer: true,
-        transferPartyId: partyB.id,
-        billImage: "/objects/uploads/uuid-transfer-fail-primary",
-      })
-      .returning();
+    const entryA = await createEntry({
+      partyId: partyA.id,
+      type: "YOU_GAVE",
+      amount: 100,
+      isTransfer: true,
+      transferPartyId: partyB.id,
+      billImage: "/objects/uploads/uuid-transfer-fail-primary",
+    });
 
-    const [entryB] = await testDb
-      .insert(ledgerEntriesTable)
-      .values({
-        partyId: partyB.id,
-        type: "YOU_GOT",
-        amount: "100.00",
-        description: "transfer photo fail B",
-        isTransfer: true,
-        transferPartyId: partyA.id,
-        billImage: "/objects/uploads/uuid-transfer-fail-counter",
-      })
-      .returning();
+    const entryB = await createEntry({
+      partyId: partyB.id,
+      type: "YOU_GOT",
+      amount: 100,
+      isTransfer: true,
+      transferPartyId: partyA.id,
+      billImage: "/objects/uploads/uuid-transfer-fail-counter",
+    });
 
     await crossLink(entryA!.id, entryB!.id);
 
@@ -914,31 +881,23 @@ describe("DELETE /parties/:partyId/entries/:entryId — transfer bill photo clea
     const partyA = await createParty({ name: "Transfer Log Error A", signedBalance: 150 });
     const partyB = await createParty({ name: "Transfer Log Error B", signedBalance: -150 });
 
-    const [entryA] = await testDb
-      .insert(ledgerEntriesTable)
-      .values({
-        partyId: partyA.id,
-        type: "YOU_GAVE",
-        amount: "150.00",
-        description: "transfer log error A",
-        isTransfer: true,
-        transferPartyId: partyB.id,
-        billImage: "/objects/uploads/uuid-log-transfer-primary",
-      })
-      .returning();
+    const entryA = await createEntry({
+      partyId: partyA.id,
+      type: "YOU_GAVE",
+      amount: 150,
+      isTransfer: true,
+      transferPartyId: partyB.id,
+      billImage: "/objects/uploads/uuid-log-transfer-primary",
+    });
 
-    const [entryB] = await testDb
-      .insert(ledgerEntriesTable)
-      .values({
-        partyId: partyB.id,
-        type: "YOU_GOT",
-        amount: "150.00",
-        description: "transfer log error B",
-        isTransfer: true,
-        transferPartyId: partyA.id,
-        billImage: "/objects/uploads/uuid-log-transfer-counter",
-      })
-      .returning();
+    const entryB = await createEntry({
+      partyId: partyB.id,
+      type: "YOU_GOT",
+      amount: 150,
+      isTransfer: true,
+      transferPartyId: partyA.id,
+      billImage: "/objects/uploads/uuid-log-transfer-counter",
+    });
 
     await crossLink(entryA!.id, entryB!.id);
 
@@ -974,39 +933,27 @@ describe("DELETE /parties/:partyId — bill photo cleanup", () => {
 
     // Insert entries directly with billImage paths so we bypass the API
     // schema restriction (isTransfer is a test-only field here).
-    const [entry1] = await testDb
-      .insert(ledgerEntriesTable)
-      .values({
-        partyId: party.id,
-        type: "YOU_GAVE",
-        amount: "100.00",
-        description: "entry with photo 1",
-        billImage: "/objects/uploads/uuid-aaa",
-      })
-      .returning();
+    const entry1 = await createEntry({
+      partyId: party.id,
+      type: "YOU_GAVE",
+      amount: 100,
+      billImage: "/objects/uploads/uuid-aaa",
+    });
 
-    const [entry2] = await testDb
-      .insert(ledgerEntriesTable)
-      .values({
-        partyId: party.id,
-        type: "YOU_GOT",
-        amount: "50.00",
-        description: "entry with photo 2",
-        billImage: "/objects/uploads/uuid-bbb",
-      })
-      .returning();
+    const entry2 = await createEntry({
+      partyId: party.id,
+      type: "YOU_GOT",
+      amount: 50,
+      billImage: "/objects/uploads/uuid-bbb",
+    });
 
     // Entry without a bill image — should not trigger a storage call.
-    const [entry3] = await testDb
-      .insert(ledgerEntriesTable)
-      .values({
-        partyId: party.id,
-        type: "YOU_GAVE",
-        amount: "25.00",
-        description: "entry without photo",
-        billImage: null,
-      })
-      .returning();
+    const entry3 = await createEntry({
+      partyId: party.id,
+      type: "YOU_GAVE",
+      amount: 25,
+      billImage: null,
+    });
 
     const res = await request(app)
       .delete(`/parties/${party.id}`)
