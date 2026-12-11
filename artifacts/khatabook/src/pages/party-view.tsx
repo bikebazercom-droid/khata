@@ -485,10 +485,10 @@ export function PartyView() {
       {/* Floating summary card overlapping the blue header */}
       <div className="px-3 -mt-4 shrink-0 relative z-10">
         <div className="bg-white rounded-2xl shadow-md px-4 py-3.5 flex items-center justify-between">
-          <p className={cn('text-sm font-extrabold', isGive ? 'text-red-600' : 'text-emerald-600')}>
+          <p className={cn('text-sm font-extrabold', isGive ? 'text-emerald-600' : 'text-red-600')}>
             {isGive ? t('youWillGive') : t('youWillGet')}
           </p>
-          <p className={cn('text-xl font-extrabold tracking-tight', isGive ? 'text-red-600' : 'text-emerald-600')}>
+          <p className={cn('text-xl font-extrabold tracking-tight', isGive ? 'text-emerald-600' : 'text-red-600')}>
             {formatCurrency(displayParty?.currentBalance ?? party.currentBalance)}
           </p>
         </div>
@@ -609,9 +609,11 @@ export function PartyView() {
                           </p>
                           <span className={cn(
                             'mt-1 inline-flex max-w-full flex-nowrap items-center whitespace-nowrap rounded-md px-1 py-0.5 text-[8px] font-semibold leading-snug min-[380px]:text-[9px] min-[480px]:px-1.5 min-[480px]:text-[10px]',
-                            entry.balanceAfter >= 0
-                              ? 'bg-[#EAF4F1] text-emerald-800'
-                              : 'bg-[#FFF0F0] text-red-700',
+                            entry.balanceAfter > 0
+                              ? 'bg-[#FFF0F0] text-red-700'
+                              : entry.balanceAfter < 0
+                                ? 'bg-[#EAF4F1] text-emerald-800'
+                                : 'bg-slate-100 text-slate-600',
                           )} style={{ fontSize: balanceFontSize }}>
                             <span className="shrink-0">{t('balanceLabel')}</span>
                             <span className="ml-1 min-w-0 whitespace-nowrap">
