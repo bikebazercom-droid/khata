@@ -3,18 +3,8 @@ import mysql from "mysql2/promise";
 import * as schema from "./schema";
 
 function resolveMysqlUrl(): string {
-  const useHostingerPreviewDatabase =
-    process.env.NODE_ENV === "development" &&
-    process.env.PREVIEW_USE_HOSTINGER_MYSQL === "true";
-  const url = useHostingerPreviewDatabase
-    ? process.env.HOSTINGER_MYSQL_URL?.trim()
-    : process.env.MYSQL_DATABASE_URL?.trim() || process.env.DATABASE_URL?.trim();
+  const url = process.env.MYSQL_DATABASE_URL?.trim() || process.env.DATABASE_URL?.trim();
   if (!url) {
-    if (useHostingerPreviewDatabase) {
-      throw new Error(
-        "HOSTINGER_MYSQL_URL is required when PREVIEW_USE_HOSTINGER_MYSQL=true.",
-      );
-    }
     throw new Error(
       "DATABASE_URL (or MYSQL_DATABASE_URL) must be set to a MySQL connection string.",
     );
