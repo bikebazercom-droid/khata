@@ -252,7 +252,7 @@ export function PhoneSignIn() {
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [deliveryMethod, setDeliveryMethod] = useState<OtpDeliveryMethod>('sms');
-  const [step, setStep] = useState<'phone' | 'otp'>('phone');
+  const [step, setStep] = useState<'phone' | 'otp' | 'success'>('phone');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -281,6 +281,10 @@ export function PhoneSignIn() {
     setLoading(true);
     try {
       const me = await verifyOtp(phone, code);
+      if (me.previewOnly) {
+        setStep('success');
+        return;
+      }
       // Seed React Query's auth-me cache with the fresh response so
       // useAppAuth resolves immediately — no hard reload needed.
       qc.setQueryData(authMeQueryKey(), me);
@@ -295,7 +299,26 @@ export function PhoneSignIn() {
   return (
     <div className="phone-sign-in-card bg-white rounded-2xl shadow-lg border border-slate-200 p-8">
 
-      {step === 'phone' ? (
+      {step === 'success' ? (
+        <div className="text-center" role="status" data-testid="preview-otp-success">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 text-2xl" aria-hidden="true">
+            ✓
+          </div>
+          <h2 className="text-xl font-semibold text-slate-900 mb-2">
+            OTP verified
+          </h2>
+          <p className="text-sm leading-6 text-slate-600">
+            The code was verified successfully. This is an isolated Replit Preview test; it does not create a Hostinger account or load ledger data.
+          </p>
+          <button
+            type="button"
+            onClick={() => { setStep('phone'); setPhone(''); setCode(''); setError(''); }}
+            className="mt-6 w-full rounded-lg bg-slate-900 py-2.5 text-sm font-medium text-white hover:bg-slate-800"
+          >
+            Test another number
+          </button>
+        </div>
+      ) : step === 'phone' ? (
         <>
           <h2 className="text-xl font-semibold text-slate-900 text-center mb-1">
             Sign in with phone

@@ -94,6 +94,25 @@ describe('phone OTP sign-in auth cache', () => {
     expect(phoneAuthMocks.setLocation).toHaveBeenCalledWith('/dashboard');
   });
 
+  it('shows an explicit Preview-only result instead of entering the Hostinger ledger', async () => {
+    phoneAuthMocks.verifyOtp.mockResolvedValue({
+      ...verifiedSession,
+      previewOnly: true,
+    });
+    const queryClient = renderPhoneSignIn();
+
+    fireEvent.change(screen.getByTestId('input-phone'), { target: { value: '01712345678' } });
+    fireEvent.click(screen.getByTestId('button-send-otp'));
+    fireEvent.change(await screen.findByTestId('input-otp-code'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByTestId('button-verify-otp'));
+
+    expect(await screen.findByTestId('preview-otp-success')).toHaveTextContent(
+      'isolated Replit Preview test',
+    );
+    expect(queryClient.getQueryData(authMeQueryKey())).toBeUndefined();
+    expect(phoneAuthMocks.setLocation).not.toHaveBeenCalled();
+  });
+
   it('converts Bengali OTP digits to ASCII before verification', async () => {
     phoneAuthMocks.verifyOtp.mockResolvedValue(verifiedSession);
     renderPhoneSignIn();
