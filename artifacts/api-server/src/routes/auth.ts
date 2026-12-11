@@ -56,15 +56,6 @@ import {
   getVerifiedOtpIpRateLimitKey,
   shouldSkipOtpIpRateLimit,
 } from "../lib/otpRateLimitKeys";
-import {
-  consumePreviewOtp,
-  enforcePreviewOtpSendRateLimit,
-  enforcePreviewOtpVerifyRateLimit,
-  PreviewOtpRateLimitError,
-  previewOtpTestMode,
-  removePreviewOtp,
-  savePreviewOtp,
-} from "../lib/previewOtp";
 
 const router: IRouter = Router();
 
@@ -400,97 +391,6 @@ function whatsappFailureLogFields(error: unknown) {
   };
 }
 
-async function handlePreviewOtpSend(
-  req: Request,
-  res: Response,
-  phone: string,
-  deliveryMethod: "sms" | "whatsapp",
-): Promise<void> {
-  let codeHash: string | undefined;
-  try {
-    await enforcePreviewOtpSendRateLimit(phone, clientIp(req));
-    if (deliveryMethod === "whatsapp") ensureWhatsAppReady();
-    else await ensureSmsReady();
-
-    const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
-    codeHash = otpDigest(phone, code);
-    await savePreviewOtp(phone, codeHash, new Date(Date.now() + OTP_VALIDITY_MS));
-
-    try {
-      if (deliveryMethod === "whatsapp") await sendOtpWhatsApp(phone, code);
-      else await sendOtpSms(phone, code);
-    } catch (error) {
-      await removePreviewOtp(phone, codeHash);
-      codeHash = undefined;
-      throw error;
-    }
-
-    req.log.info({ stage: "preview_otp_delivery", providerStatus: "accepted" },
-      "Preview OTP accepted by delivery provider");
-    res.json({ success: true, previewOnly: true });
-  } catch (error) {
-    if (codeHash) {
-      try {
-        await removePreviewOtp(phone, codeHash);
-      } catch {
-        req.log.error({ stage: "preview_otp_cleanup" }, "Preview OTP cleanup failed");
-      }
-    }
-    if (error instanceof PreviewOtpRateLimitError) {
-      res.status(429).json({ error: error.message });
-      return;
-    }
-    req.log.error({
-      stage: "preview_otp_send",
-      ...(error instanceof SmsGatewayError
-        ? smsFailureLogFields(error)
-        : error instanceof WhatsAppGatewayError
-          ? whatsappFailureLogFields(error)
-          : { errorCode: safeFailureCode(error) }),
-    }, "Preview OTP could not be sent");
-    res.status(503).json({
-      error: `Could not send the ${deliveryMethod === "whatsapp" ? "WhatsApp" : "SMS"} code. Please try again later.`,
-    });
-  }
-}
-
-async function handlePreviewOtpVerify(
-  req: Request,
-  res: Response,
-  phone: string,
-  code: string,
-): Promise<void> {
-  try {
-    await enforcePreviewOtpVerifyRateLimit(phone, clientIp(req));
-    const completed = await consumePreviewOtp(phone, otpDigest(phone, code));
-    if (!completed) {
-      res.status(401).json({ error: "Invalid or expired code" });
-      return;
-    }
-    res.json({
-      success: true,
-      userId: `preview-${randomUUID()}`,
-      businessId: "preview-otp-test",
-      phone,
-      role: "owner",
-      authMethod: "phone",
-      businessName: "",
-      needsBookName: false,
-      previewOnly: true,
-    });
-  } catch (error) {
-    if (error instanceof PreviewOtpRateLimitError) {
-      res.status(429).json({ error: error.message });
-      return;
-    }
-    req.log.error({
-      stage: "preview_otp_verify",
-      errorCode: safeFailureCode(error),
-    }, "Preview OTP could not be verified");
-    res.status(503).json({ error: "Preview sign-in is temporarily unavailable. Please try again." });
-  }
-}
-
 /**
  * Verify-OTP (IP): 10 attempts per IP per 15 minutes.
  * First line of defence against distributed brute-force.
@@ -540,28 +440,11 @@ const verifyOtpPhoneLimiter = rateLimit({
 
 // ─── POST /api/auth/phone/send-otp ───────────────────────────────────────────
 
-const sendOtpLimiters = previewOtpTestMode ? [] : [sendOtpIpLimiter, sendOtpPhoneLimiter];
-const verifyOtpLimiters = previewOtpTestMode ? [] : [verifyOtpIpLimiter, verifyOtpPhoneLimiter];
-
 router.post(
   "/auth/phone/send-otp",
-  ...sendOtpLimiters,
+  sendOtpIpLimiter,
+  sendOtpPhoneLimiter,
   async (req: Request, res: Response): Promise<void> => {
-    if (previewOtpTestMode) {
-      const parsedBody = SendPhoneOtpBody.safeParse(req.body);
-      if (!parsedBody.success) {
-        res.status(400).json({ error: "phone and a supported delivery method are required" });
-        return;
-      }
-      const normalized = normalizeBdPhone(parsedBody.data.phone.trim());
-      if (!normalized) {
-        res.status(400).json({ error: "Invalid Bangladeshi phone number. Use format: 01XXXXXXXXX" });
-        return;
-      }
-      await handlePreviewOtpSend(req, res, normalized, parsedBody.data.deliveryMethod);
-      return;
-    }
-
     const [config] = await db.select({ enabled: adminOtpConfigTable.enabled })
       .from(adminOtpConfigTable).limit(1);
     if (config?.enabled === false) {
@@ -706,28 +589,9 @@ router.post(
 
 router.post(
   "/auth/phone/verify-otp",
-  ...verifyOtpLimiters,
+  verifyOtpIpLimiter,
+  verifyOtpPhoneLimiter,
   async (req: Request, res: Response): Promise<void> => {
-    if (previewOtpTestMode) {
-      const { phone, code } = req.body ?? {};
-      if (typeof phone !== "string" || typeof code !== "string") {
-        res.status(400).json({ error: "phone and code are required" });
-        return;
-      }
-      const normalized = normalizeBdPhone(phone.trim());
-      if (!normalized) {
-        res.status(400).json({ error: "Invalid phone number" });
-        return;
-      }
-      const normalizedCode = normalizeOtpCode(code);
-      if (!normalizedCode) {
-        res.status(400).json({ error: "Enter the 6-digit code you received" });
-        return;
-      }
-      await handlePreviewOtpVerify(req, res, normalized, normalizedCode);
-      return;
-    }
-
     const [config] = await db.select({ enabled: adminOtpConfigTable.enabled })
       .from(adminOtpConfigTable).limit(1);
     if (config?.enabled === false) {

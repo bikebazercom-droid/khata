@@ -130,7 +130,7 @@ export function TransactionDetailPage() {
   const transactionDate = txDateKey ? format(new Date(`${txDateKey}T00:00:00`), 'd MMM yy') : '';
   const transactionTime = entry ? formatLocalTime(entry.createdAt as string) : '';
 
-  const balanceColor = displayParty?.balanceType === 'YOU_WILL_GET' ? '#DC2626' : '#047857';
+  const balanceColor = displayParty?.balanceType === 'YOU_WILL_GET' ? '#047857' : '#DC2626';
   const amountColor = isGave ? '#DC2626' : '#047857';
   const amountLabel = isGave ? 'আপনি দিয়েছেন' : 'আপনি পেয়েছেন';
   const smsText = `${amountLabel}: ৳ ${entry ? formatCurrency(entry.amount) : ''}\nব্যালেন্স: ৳ ${displayParty ? formatCurrency(displayParty.currentBalance) : ''}`;

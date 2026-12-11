@@ -22,7 +22,6 @@ export interface MeResponse {
   email?: string | null;
   authMethod: "firebase" | "google" | "supabase" | "phone";
   role?: "owner" | "staff";
-  previewOnly?: boolean;
 }
 
 interface NativeAuthBootstrapResult {
@@ -124,7 +123,7 @@ export async function verifyOtp(phone: string, code: string): Promise<MeResponse
     throw new Error(`Sign-in service error (HTTP ${res.status}). Use Google/email or try again later.`);
   }
   const result = await res.json() as MeResponse & { token?: string };
-  if (result.token) await persistNativePhoneSession(result.token);
+  await persistNativePhoneSession(result.token);
   // The bearer token is for the native secure store, not React Query or offline caches.
   const { token: _token, ...identity } = result;
   return identity;

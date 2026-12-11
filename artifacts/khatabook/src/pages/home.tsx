@@ -363,7 +363,7 @@ export function HomeView() {
   ) => {
     e.stopPropagation();
     const isGet       = party.balanceType === 'YOU_WILL_GET';
-    const balanceColor = isGet ? '#991B1B' : '#065F46';
+    const balanceColor = isGet ? '#065F46' : '#991B1B';
     const amountLabel  = isGet ? t('receiptGot') : t('receiptGave');
     const formatted    = formatCurrency(party.currentBalance);
     const dateStr = party.lastTransactionAt
@@ -875,7 +875,7 @@ export function HomeView() {
                 <div
                   className={cn(
                     'w-[52px] h-[52px] rounded-full flex items-center justify-center font-bold text-lg shrink-0',
-                    party.balanceType === 'YOU_WILL_GET' ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'
+                    party.balanceType === 'YOU_WILL_GET' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
                   )}
                 >
                   {party.name.charAt(0).toUpperCase()}
@@ -916,7 +916,7 @@ export function HomeView() {
                       style={{ fontSize: partyBalanceFontSize(formatCurrency(party.currentBalance)) }}
                       className={cn(
                         'font-bold tracking-tight leading-tight whitespace-nowrap',
-                        party.balanceType === 'YOU_WILL_GET' ? 'text-red-600' : 'text-emerald-600'
+                        party.balanceType === 'YOU_WILL_GET' ? 'text-emerald-600' : 'text-red-600'
                       )}
                     >
                       {formatCurrency(party.currentBalance)}

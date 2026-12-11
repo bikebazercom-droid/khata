@@ -67,7 +67,7 @@ export interface ReceiptData {
   /** true = YOU_GAVE (red), false = YOU_GOT (green) */
   isGave:         boolean;
   balance:        number;
-  /** true = YOU_WILL_GET (red), false = YOU_WILL_GIVE (green) */
+  /** true = YOU_WILL_GET (green), false = YOU_WILL_GIVE (red) */
   balanceIsGet:   boolean;
   description?:   string;
   billReference?: string;
@@ -314,7 +314,7 @@ export async function generateReceiptBlob(data: ReceiptData): Promise<Blob> {
   y += 24;
 
   // Balance block (two columns)
-  const balCol = data.balanceIsGet ? C.red : C.green;
+  const balCol = data.balanceIsGet ? C.green : C.red;
   const balLbl = data.balanceIsGet ? 'আপনি পাবেন' : 'আপনি দেবেন';
   const entCol = data.isGave ? C.red : C.green;
 

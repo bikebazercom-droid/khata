@@ -280,18 +280,18 @@ export function PartyProfileView() {
           <div className={cn(
             'rounded-2xl shadow-md px-5 py-4 flex items-center justify-between',
             party.balanceType === 'YOU_WILL_GET'
-              ? 'bg-red-50 border border-red-100'
-              : 'bg-emerald-50 border border-emerald-100',
+              ? 'bg-emerald-50 border border-emerald-100'
+              : 'bg-red-50 border border-red-100',
           )}>
             <p className={cn(
               'text-sm font-bold',
-              party.balanceType === 'YOU_WILL_GET' ? 'text-red-700' : 'text-emerald-700',
+              party.balanceType === 'YOU_WILL_GET' ? 'text-emerald-700' : 'text-red-600',
             )}>
               {party.balanceType === 'YOU_WILL_GET' ? 'আপনি পাবেন' : 'আপনি দেবেন'}
             </p>
             <p className={cn(
               'text-xl font-extrabold tracking-tight',
-              party.balanceType === 'YOU_WILL_GET' ? 'text-red-600' : 'text-emerald-600',
+              party.balanceType === 'YOU_WILL_GET' ? 'text-emerald-600' : 'text-red-600',
             )}>
               {formatCurrency(party.currentBalance)}
             </p>

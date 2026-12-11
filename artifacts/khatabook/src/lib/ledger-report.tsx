@@ -171,10 +171,10 @@ export const LedgerReportDocument = forwardRef<HTMLDivElement, LedgerReportDocum
               <p style={{ fontSize: '10px', color: '#94a3b8', fontWeight: 700, margin: 0, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 বর্তমান ব্যালেন্স
               </p>
-              <p style={{ fontSize: '13px', fontWeight: 800, margin: '4px 0 0', color: isGive ? COLOR_CREDIT_TEXT : COLOR_DEBIT_TEXT }}>
+              <p style={{ fontSize: '13px', fontWeight: 800, margin: '4px 0 0', color: isGive ? COLOR_DEBIT_TEXT : COLOR_CREDIT_TEXT }}>
                 {isGive ? 'আপনি দেবেন' : 'আপনি পাবেন'}
               </p>
-              <p style={{ fontSize: '20px', fontWeight: 800, margin: '2px 0 0', color: isGive ? COLOR_CREDIT_TEXT : COLOR_DEBIT_TEXT }}>
+              <p style={{ fontSize: '20px', fontWeight: 800, margin: '2px 0 0', color: isGive ? COLOR_DEBIT_TEXT : COLOR_CREDIT_TEXT }}>
                 {formatCurrency(party.currentBalance)}
               </p>
             </div>
@@ -287,7 +287,7 @@ export const LedgerReportDocument = forwardRef<HTMLDivElement, LedgerReportDocum
                             textAlign: 'center',
                             verticalAlign: 'middle',
                             fontWeight: 700,
-                            color: entry.balanceAfter >= 0 ? COLOR_DEBIT_TEXT : COLOR_CREDIT_TEXT,
+                            color: entry.balanceAfter >= 0 ? COLOR_DEBIT_TEXT : '#334155',
                             fontSize: `${fitPdfCellFontSize(balanceCell(entry.balanceAfter), 122)}px`,
                             overflowWrap: 'anywhere',
                             wordBreak: 'break-word',

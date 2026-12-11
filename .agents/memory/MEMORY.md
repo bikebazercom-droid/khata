@@ -30,7 +30,6 @@
 - [Expo SecureStore on web](securestore-web-auth.md) — keep native-only SecureStore calls off web; use the server's HttpOnly session cookie for Expo web login.
 - [React Query context singleton](react-query-context-singleton.md) — shared generated hooks must use the app's single `@tanstack/react-query` instance across pnpm workspace links.
 - [Ledger timestamp timezone](ledger-timestamp-timezone.md) — display transaction creation times in the viewer's local timezone while preserving date-only due dates.
-- [Balance color semantics](balance-color-semantics.md) — render “আপনি পাবেন” red and “আপনি দেবেন” green; transaction directions keep their own red/green mapping.
 - [Web party PDF ordering](ledger-statement-order.md) — show the single-party web ledger PDF newest-first while retaining chronologically computed running balances.
 - [Web PDF capture lifecycle](web-pdf-html2canvas-capture.md) — keep html2canvas target nodes attached and preserve source computed styles when paginating iframe markup.
 - [Tailwind colors in html2canvas PDFs](pdf-tailwind-oklch.md) — html2canvas 1.4.1 cannot parse Tailwind v4 `oklch()` colors; normalize computed colors to RGB before capture.
