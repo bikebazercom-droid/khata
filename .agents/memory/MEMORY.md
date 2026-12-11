@@ -22,6 +22,7 @@
 - [PostgreSQL pooler compatibility](supabase-postgres-pooler.md) — the event bus needs persistent LISTEN/NOTIFY; Supabase transaction pooling is incompatible.
 - [Hostinger MySQL backend](hostinger-mysql-backend.md) — backend uses `drizzle-orm/mysql2`, `realtime_events` polling, and `GET_LOCK`; local `mariadbd` is blocked by container seccomp.
 - [Hostinger Node entry file](hostinger-node-entry-file.md) — Hostinger's Entry File must point to the compiled server file, not the package command `pnpm start`.
+- [Hostinger log metadata](hostinger-log-metadata.md) — include sanitized diagnostic codes in log messages because exported Hostinger logs may omit structured fields.
 - [Legacy download-channel compatibility](download-channel-compatibility.md) — retire inactive UI/API routes without dropping stored channel columns; static exports must keep their existing Clerk tenant and path settings.
 - [sms.net.bd API contract](sms-net-bd-contract.md) — provider docs now live at sms.bd/api; keep the API key in the POST body, not the URL.
 - [Phone OTP normalization and lifetime](phone-otp-normalization.md) — normalize phone and code input across Bengali/ASCII digits; keep the delivered-code text and server expiry synchronized.
