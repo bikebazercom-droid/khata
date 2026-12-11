@@ -588,18 +588,22 @@ export function isNativeWebViewSessionExchange(req: Request): boolean {
     && Boolean(req.headers.authorization?.startsWith("Bearer "));
 }
 
-export function issuePhoneSession(
-  res: Response,
-  payload: PhoneSessionPayload,
-): void {
+export function createPhoneSessionToken(payload: PhoneSessionPayload): string {
   // Sign only application claims to strip exp/iat from tokens created by old clients.
   // Explicit logout increments phoneSessionVersion server-side.
-  const token = jwt.sign({
+  return jwt.sign({
     userId: payload.userId,
     businessId: payload.businessId,
     phone: payload.phone,
     sessionVersion: payload.sessionVersion,
   }, SESSION_SECRET);
+}
+
+export function issuePhoneSession(
+  res: Response,
+  payload: PhoneSessionPayload,
+  token = createPhoneSessionToken(payload),
+): string {
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -607,6 +611,7 @@ export function issuePhoneSession(
     maxAge: PHONE_SESSION_COOKIE_MAX_AGE_MS,
     path: "/",
   });
+  return token;
 }
 
 export function clearPhoneSession(res: Response): void {

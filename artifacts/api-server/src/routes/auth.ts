@@ -32,6 +32,7 @@ import {
   getOrCreateFirebaseUser,
   getOrCreateGoogleUser,
   getOrCreateSupabaseUser,
+  createPhoneSessionToken,
   issuePhoneSession,
   issueFirebaseSession,
   issueGoogleSession,
@@ -367,6 +368,40 @@ function safeFailureCode(error: unknown): string {
   return error instanceof Error ? error.name : "unknown_error";
 }
 
+function withPhoneOtpVerifyErrorHandling(
+  handler: (req: Request, res: Response) => Promise<void>,
+): (req: Request, res: Response) => Promise<void> {
+  return async (req, res) => {
+    try {
+      await handler(req, res);
+    } catch (error) {
+      const errorCode = safeFailureCode(error);
+      req.log.error(
+        { stage: "verify_otp", errorCode },
+        "Phone OTP verification failed",
+      );
+      const identifier = typeof req.body?.phone === "string"
+        ? normalizeBdPhone(req.body.phone) ?? "unknown"
+        : "unknown";
+      try {
+        await recordFailedLoginAttempt(req, {
+          identifier,
+          authMethod: "phone",
+          stage: "verify_otp",
+          errorCode,
+        });
+      } catch {
+        // A telemetry write must not mask the original sign-in failure.
+      }
+      if (!res.headersSent) {
+        res.status(503).json({
+          error: "Sign-in is temporarily unavailable. Please try again, or request a new code if this one has expired.",
+        });
+      }
+    }
+  };
+}
+
 function smsFailureLogFields(error: unknown) {
   if (!(error instanceof SmsGatewayError)) {
     return { errorCode: safeFailureCode(error) };
@@ -591,7 +626,7 @@ router.post(
   "/auth/phone/verify-otp",
   verifyOtpIpLimiter,
   verifyOtpPhoneLimiter,
-  async (req: Request, res: Response): Promise<void> => {
+  withPhoneOtpVerifyErrorHandling(async (req: Request, res: Response): Promise<void> => {
     const [config] = await db.select({ enabled: adminOtpConfigTable.enabled })
       .from(adminOtpConfigTable).limit(1);
     if (config?.enabled === false) {
@@ -673,6 +708,20 @@ router.post(
       res.status(403).json({ error: "Account suspended", code: "ACCOUNT_SUSPENDED" });
       return;
     }
+
+    const sessionPayload = {
+      userId: user.id,
+      businessId: user.businessId,
+      phone: normalized,
+      sessionVersion: user.phoneSessionVersion,
+    };
+    // Prepare all failure-prone session response data before consuming the OTP.
+    const [business] = await db.select({ name: businessesTable.name })
+      .from(businessesTable)
+      .where(eq(businessesTable.id, user.businessId))
+      .limit(1);
+    const token = createPhoneSessionToken(sessionPayload);
+
     const completed = await db.transaction(async (tx) => {
       // Consumption and session bookkeeping commit together; rollback leaves
       // the OTP usable. Concurrent verification still permits only one winner.
@@ -699,24 +748,7 @@ router.post(
       return;
     }
 
-    const sessionPayload = {
-      userId: user.id,
-      businessId: user.businessId,
-      phone: normalized,
-      sessionVersion: user.phoneSessionVersion,
-    };
-
-    issuePhoneSession(res, sessionPayload);
-
-    // Also return the JWT token in the response body so mobile clients
-    // (which have no cookie jar) can store it in SecureStore and attach
-    // it as a Bearer token on subsequent API requests.
-    // Mobile keeps this token in SecureStore; phoneSessionVersion revokes it on logout.
-    const token = jwt.sign(sessionPayload, process.env.SESSION_SECRET!);
-    const [business] = await db.select({ name: businessesTable.name })
-      .from(businessesTable)
-      .where(eq(businessesTable.id, user.businessId))
-      .limit(1);
+    issuePhoneSession(res, sessionPayload, token);
 
     res.json({
       success: true,
@@ -729,7 +761,7 @@ router.post(
       businessName: business?.name ?? "",
       needsBookName: user.role === "owner" && !business?.name.trim(),
     });
-  },
+  }),
 );
 
 // ─── Authenticated owner phone linking ────────────────────────────────────────
