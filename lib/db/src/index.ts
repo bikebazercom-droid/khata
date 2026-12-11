@@ -3,7 +3,12 @@ import mysql from "mysql2/promise";
 import * as schema from "./schema";
 
 function resolveMysqlUrl(): string {
-  const url = process.env.MYSQL_DATABASE_URL?.trim() || process.env.DATABASE_URL?.trim();
+  const developmentHostingerUrl = process.env.NODE_ENV === "development"
+    ? process.env.HOSTINGER_MYSQL_URL?.trim()
+    : undefined;
+  const url = process.env.MYSQL_DATABASE_URL?.trim()
+    || developmentHostingerUrl
+    || process.env.DATABASE_URL?.trim();
   if (!url) {
     throw new Error(
       "DATABASE_URL (or MYSQL_DATABASE_URL) must be set to a MySQL connection string.",

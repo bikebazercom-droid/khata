@@ -75,6 +75,18 @@ in Replit does not mean the same variable exists on Hostinger.
 | `ADMIN_PASSWORD` | Strong, unique admin-panel password. |
 | `ADMIN_SECRET` | Long, random secret used to sign admin sessions; keep distinct from `SESSION_SECRET`. |
 
+### Replit development preview database
+
+- In `NODE_ENV=development`, the API uses `MYSQL_DATABASE_URL` first, then
+  `HOSTINGER_MYSQL_URL`, then `DATABASE_URL`. This lets the Replit preview use
+  the configured Hostinger MySQL target when Replit's runtime-managed
+  `DATABASE_URL` points to an unavailable local database.
+- The `HOSTINGER_MYSQL_URL` fallback is development-only; production continues
+  to use `MYSQL_DATABASE_URL` or `DATABASE_URL`.
+- The Replit preview will read and write the same live ledger data as Hostinger.
+  Set `MYSQL_DATABASE_URL` to a separate staging database to avoid preview
+  changes affecting real users.
+
 For Clerk sign-in, also set `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` at
 runtime to keys from the same external Clerk instance as the build-time
 `HOSTINGER_EXTERNAL_CLERK_PUBLISHABLE_KEY`. Keep the secret key in Hostinger's
