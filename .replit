@@ -31,3 +31,6 @@ META_WHATSAPP_OTP_TEMPLATE_NAME = "hello_world"
 META_WHATSAPP_OTP_TEMPLATE_LANGUAGE = "en_US"
 GOOGLE_CLIENT_ID = "543098237763-7df3pave5h38ve8vdie7ve65l3pmubpr.apps.googleusercontent.com"
 VITE_GOOGLE_CLIENT_ID = "543098237763-7df3pave5h38ve8vdie7ve65l3pmubpr.apps.googleusercontent.com"
+
+[userenv.development]
+PREVIEW_USE_HOSTINGER_MYSQL = "true"
