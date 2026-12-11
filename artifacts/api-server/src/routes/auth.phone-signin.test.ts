@@ -29,10 +29,17 @@ describe("phone OTP sign-in with the current shared account schema", () => {
     `+88019${String(randomInt(0, 100_000_000)).padStart(8, "0")}`);
   const digest = createHmac("sha256", process.env.SESSION_SECRET!)
     .update(`${phone}:${code}`).digest("hex");
+  const phoneOtpErrorLogs: unknown[][] = [];
   const app = express();
   app.use(express.json(), cookieParser());
   app.use((req, _res, next) => {
-    Object.assign(req, { log: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } });
+    Object.assign(req, {
+      log: {
+        error: (...args: unknown[]) => phoneOtpErrorLogs.push(args),
+        warn: vi.fn(),
+        info: vi.fn(),
+      },
+    });
     next();
   });
   app.use(authRouter);
@@ -52,6 +59,7 @@ describe("phone OTP sign-in with the current shared account schema", () => {
   });
 
   beforeEach(async () => {
+    phoneOtpErrorLogs.length = 0;
     // Each scenario gets a fresh challenge and only its own rate-limit bucket.
     await db.delete(otpCodesTable).where(eq(otpCodesTable.phone, phone));
     await phoneLimiter.resetKey(`phone:${phone}`);
@@ -182,8 +190,14 @@ describe("phone OTP sign-in with the current shared account schema", () => {
     );
     try {
       const failed = await request(app).post("/auth/phone/verify-otp").send({ phone, code });
-      expect(failed.status).toBe(500);
+      expect(failed.status).toBe(503);
       expect(failed.headers["set-cookie"]).toBeUndefined();
+      expect(phoneOtpErrorLogs).toContainEqual([
+        expect.objectContaining({ stage: "verify_otp", errorCode: "Error" }),
+        "Phone OTP verification failed",
+      ]);
+      expect(JSON.stringify(phoneOtpErrorLogs)).not.toContain(code);
+      expect(JSON.stringify(phoneOtpErrorLogs)).not.toContain(process.env.SESSION_SECRET);
       expect(await db.select().from(otpCodesTable)
         .where(eq(otpCodesTable.phone, phone))).toHaveLength(1);
     } finally {
