@@ -358,27 +358,47 @@ function otpDigest(phone: string, code: string): string {
     .update(`${phone}:${code}`).digest("hex");
 }
 
-function safeFailureCode(error: unknown): string {
+function safeFailureCode(error: unknown, depth = 0): string {
   if (error instanceof SmsGatewayError) return error.code;
   if (error instanceof WhatsAppGatewayError) return error.code;
-  if (typeof error === "object" && error !== null && "code" in error) {
-    const code = (error as { code?: unknown }).code;
+  if (typeof error === "object" && error !== null) {
+    const code = "code" in error ? (error as { code?: unknown }).code : undefined;
     if (typeof code === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(code)) return code;
+    const cause = "cause" in error ? (error as { cause?: unknown }).cause : undefined;
+    if (cause && cause !== error && depth < 3) return safeFailureCode(cause, depth + 1);
   }
-  return error instanceof Error ? error.name : "unknown_error";
+  const name = error instanceof Error ? error.name : undefined;
+  return name && /^[A-Za-z0-9_-]{1,40}$/.test(name) ? name : "unknown_error";
 }
 
+type PhoneOtpVerifyStage =
+  | "request_validation"
+  | "config_lookup"
+  | "otp_lookup"
+  | "user_lookup_or_provision"
+  | "business_lookup"
+  | "session_token"
+  | "session_bookkeeping"
+  | "session_cookie";
+
 function withPhoneOtpVerifyErrorHandling(
-  handler: (req: Request, res: Response) => Promise<void>,
+  handler: (
+    req: Request,
+    res: Response,
+    setStage: (stage: PhoneOtpVerifyStage) => void,
+  ) => Promise<void>,
 ): (req: Request, res: Response) => Promise<void> {
   return async (req, res) => {
+    let stage: PhoneOtpVerifyStage = "request_validation";
     try {
-      await handler(req, res);
+      await handler(req, res, (nextStage) => {
+        stage = nextStage;
+      });
     } catch (error) {
       const errorCode = safeFailureCode(error);
       req.log.error(
-        { stage: "verify_otp", errorCode },
-        "Phone OTP verification failed",
+        { stage: "verify_otp", operation: stage, errorCode },
+        `Phone OTP verification failed at ${stage} (${errorCode})`,
       );
       const identifier = typeof req.body?.phone === "string"
         ? normalizeBdPhone(req.body.phone) ?? "unknown"
@@ -626,7 +646,8 @@ router.post(
   "/auth/phone/verify-otp",
   verifyOtpIpLimiter,
   verifyOtpPhoneLimiter,
-  withPhoneOtpVerifyErrorHandling(async (req: Request, res: Response): Promise<void> => {
+  withPhoneOtpVerifyErrorHandling(async (req: Request, res: Response, setStage): Promise<void> => {
+    setStage("config_lookup");
     const [config] = await db.select({ enabled: adminOtpConfigTable.enabled })
       .from(adminOtpConfigTable).limit(1);
     if (config?.enabled === false) {
@@ -665,6 +686,7 @@ router.post(
       return;
     }
 
+    setStage("otp_lookup");
     const [record] = await db
       .select({ id: otpCodesTable.id })
       .from(otpCodesTable)
@@ -687,6 +709,7 @@ router.post(
 
     // Provision idempotently before consuming the code. A database/setup error
     // must not turn a still-valid OTP into an "expired" code on the next try.
+    setStage("user_lookup_or_provision");
     const user = await getOrCreatePhoneUser(normalized);
     if (user.workerAccessDeletedAt) {
       await recordFailedLoginAttempt(req, {
@@ -716,12 +739,15 @@ router.post(
       sessionVersion: user.phoneSessionVersion,
     };
     // Prepare all failure-prone session response data before consuming the OTP.
+    setStage("business_lookup");
     const [business] = await db.select({ name: businessesTable.name })
       .from(businessesTable)
       .where(eq(businessesTable.id, user.businessId))
       .limit(1);
+    setStage("session_token");
     const token = createPhoneSessionToken(sessionPayload);
 
+    setStage("session_bookkeeping");
     const completed = await db.transaction(async (tx) => {
       // Consumption and session bookkeeping commit together; rollback leaves
       // the OTP usable. Concurrent verification still permits only one winner.
@@ -748,6 +774,7 @@ router.post(
       return;
     }
 
+    setStage("session_cookie");
     issuePhoneSession(res, sessionPayload, token);
 
     res.json({

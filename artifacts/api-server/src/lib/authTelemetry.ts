@@ -7,6 +7,15 @@ export function deviceDescription(req: Request): string {
   return (req.get("user-agent") ?? "Unknown").slice(0, 255);
 }
 
+function safeErrorCode(error: unknown): string {
+  if (typeof error === "object" && error !== null && "code" in error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(code)) return code;
+  }
+  const name = error instanceof Error ? error.name : undefined;
+  return name && /^[A-Za-z0-9_-]{1,40}$/.test(name) ? name : "unknown_error";
+}
+
 export async function recordFailedLoginAttempt(
   req: Request,
   input: { identifier: string; authMethod: string; stage: string; errorCode: string },
@@ -25,6 +34,9 @@ export async function recordFailedLoginAttempt(
       lt(userLoginAttemptsTable.occurredAt, new Date(Date.now() - 90 * 24 * 60 * 60_000)),
     );
   } catch (error) {
-    req.log?.error({ error }, "Failed login attempt could not be recorded");
+    req.log?.error(
+      { errorCode: safeErrorCode(error) },
+      "Failed login attempt could not be recorded",
+    );
   }
 }

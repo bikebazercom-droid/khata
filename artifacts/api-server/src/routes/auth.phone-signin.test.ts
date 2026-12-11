@@ -185,7 +185,11 @@ describe("phone OTP sign-in with the current shared account schema", () => {
     const spy = vi.spyOn(db, "transaction").mockImplementationOnce(
       (async (callback: Parameters<typeof db.transaction>[0]) => transaction(async (tx) => {
         await callback(tx);
-        throw new Error("Simulated session bookkeeping failure");
+        throw Object.assign(new Error("Simulated session bookkeeping failure"), {
+          cause: Object.assign(new Error("Database schema failure"), {
+            code: "ER_NO_SUCH_TABLE",
+          }),
+        });
       })) as typeof db.transaction,
     );
     try {
@@ -193,10 +197,16 @@ describe("phone OTP sign-in with the current shared account schema", () => {
       expect(failed.status).toBe(503);
       expect(failed.headers["set-cookie"]).toBeUndefined();
       expect(phoneOtpErrorLogs).toContainEqual([
-        expect.objectContaining({ stage: "verify_otp", errorCode: "Error" }),
-        "Phone OTP verification failed",
+        expect.objectContaining({
+          stage: "verify_otp",
+          operation: "session_bookkeeping",
+          errorCode: "ER_NO_SUCH_TABLE",
+        }),
+        "Phone OTP verification failed at session_bookkeeping (ER_NO_SUCH_TABLE)",
       ]);
       expect(JSON.stringify(phoneOtpErrorLogs)).not.toContain(code);
+      expect(JSON.stringify(phoneOtpErrorLogs)).not.toContain(phone);
+      expect(JSON.stringify(phoneOtpErrorLogs)).not.toContain("Simulated session bookkeeping failure");
       expect(JSON.stringify(phoneOtpErrorLogs)).not.toContain(process.env.SESSION_SECRET);
       expect(await db.select().from(otpCodesTable)
         .where(eq(otpCodesTable.phone, phone))).toHaveLength(1);
