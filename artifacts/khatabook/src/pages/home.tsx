@@ -654,7 +654,7 @@ export function HomeView() {
   }, [parties, role, appliedFilter, settings?.storeName, activeBusiness?.name, t]);
 
   return (
-    <div className="flex flex-col h-full w-full bg-white relative">
+    <div className="home-screen flex flex-col h-full w-full bg-white relative">
       {/* Fixed deep-blue top header */}
       <div className="shrink-0 bg-[#1B3A6B] pb-9 z-10">
         <div className="flex items-center justify-between gap-1 px-2 pb-3 pt-[calc(1rem+var(--safe-top))] sm:gap-2 sm:px-4">
@@ -829,7 +829,7 @@ export function HomeView() {
       )}
 
       {/* Contact feed list */}
-      <div className="flex-1 min-h-0 overflow-y-auto bg-white pb-24">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch] bg-white pb-24">
         {parties.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-64 text-slate-400 px-8 text-center">
             <div className="w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center mb-3">
@@ -849,7 +849,7 @@ export function HomeView() {
                 onClick={() => navigate(`/party/${party.id}`)}
                 onKeyDown={(e) => e.key === 'Enter' && navigate(`/party/${party.id}`)}
                 className={cn(
-                  'flex items-center justify-between gap-3 p-4 active:bg-slate-50 transition-all w-full text-left relative cursor-pointer',
+                  'flex items-center justify-between gap-3 p-4 active:bg-slate-50 w-full text-left relative cursor-pointer',
                   location === `/party/${party.id}` && 'bg-blue-50/40',
                   'motion-safe:transition-colors'
                 )}
@@ -921,7 +921,7 @@ export function HomeView() {
       {userRole === 'owner' && (
         <button
           onClick={() => setIsAddPartyOpen(true)}
-          className="absolute right-4 bottom-[76px] z-20 flex items-center gap-2 bg-[#F5A623] text-white font-bold text-sm pl-4 pr-5 py-3.5 rounded-full shadow-[0_8px_24px_-6px_rgba(245,166,35,0.55)] active:scale-95 transition-all"
+          className="absolute right-4 bottom-[88px] z-20 flex items-center gap-2 bg-[#F5A623] text-white font-bold text-sm pl-4 pr-5 py-3.5 rounded-full shadow-[0_8px_24px_-6px_rgba(245,166,35,0.55)] active:scale-95 transition-transform"
         >
           <Plus className="w-4 h-4" />
           {t('addCustomer')}

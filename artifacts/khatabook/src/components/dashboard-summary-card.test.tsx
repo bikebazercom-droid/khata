@@ -23,6 +23,8 @@ describe('DashboardSummaryCard', () => {
     expect(screen.getByTestId('summary-get-amount')).toHaveTextContent(longGetAmount);
     expect(screen.getByTestId('summary-give-amount')).not.toHaveClass('truncate');
     expect(screen.getByTestId('summary-get-amount')).not.toHaveClass('truncate');
+    expect(screen.getByTestId('summary-give-amount')).toHaveClass('whitespace-nowrap');
+    expect(screen.getByTestId('summary-get-amount')).toHaveClass('whitespace-nowrap');
     expect(card.querySelector('.grid.grid-cols-2')).toBeTruthy();
     expect(card.lastElementChild).toBe(screen.getByTestId('button-view-summary-report'));
     expect(container.textContent).toContain('আপনি দেবেন');

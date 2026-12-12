@@ -154,6 +154,19 @@ textarea {
   -webkit-tap-highlight-color: transparent;
 }
 
+.home-screen,
+.home-screen * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.home-screen input,
+.home-screen textarea,
+.home-screen [contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 /*
  * Safe-area insets (iPhone notch / Dynamic Island / home indicator), exposed
  * as plain custom properties rather than standalone `.pt-safe`/`.pb-safe`
