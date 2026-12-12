@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import { formatDistanceToNow } from 'date-fns';
 import { bn as bnLocale, enUS } from 'date-fns/locale';
 import { useLanguage } from '@/lib/i18n';
+import { toEnglishDigits } from '@/lib/utils';
 
 type TabType = 'parties' | 'staff' | 'activity';
 const isValidWorkerIdentity = (identity: string) =>
@@ -252,13 +253,13 @@ export function AccessPage() {
                     {/* Extra info for staff */}
                     <div className="flex flex-col gap-1 mt-1 pt-3 border-t border-slate-100 text-[11px] text-slate-500 font-medium">
                       {worker.lastLogin && (
-                        <p>{t('lastLoginLabel')} {new Date(worker.lastLogin).toLocaleString(lang === 'en' ? 'en-US' : 'bn-BD', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+                        <p>{t('lastLoginLabel')} {toEnglishDigits(new Date(worker.lastLogin).toLocaleString(lang === 'en' ? 'en-US' : 'bn-BD', { dateStyle: 'medium', timeStyle: 'short' }))}</p>
                       )}
                       {worker.lastLogout && (
-                        <p>{t('lastLogoutLabel')} {new Date(worker.lastLogout).toLocaleString(lang === 'en' ? 'en-US' : 'bn-BD', { dateStyle: 'medium', timeStyle: 'short' })}</p>
+                        <p>{t('lastLogoutLabel')} {toEnglishDigits(new Date(worker.lastLogout).toLocaleString(lang === 'en' ? 'en-US' : 'bn-BD', { dateStyle: 'medium', timeStyle: 'short' }))}</p>
                       )}
                       {worker.invitedAt && worker.status === 'pending' && (
-                        <p>{t('inviteDateLabel')} {new Date(worker.invitedAt).toLocaleString(lang === 'en' ? 'en-US' : 'bn-BD', { dateStyle: 'medium' })}</p>
+                        <p>{t('inviteDateLabel')} {toEnglishDigits(new Date(worker.invitedAt).toLocaleString(lang === 'en' ? 'en-US' : 'bn-BD', { dateStyle: 'medium' }))}</p>
                       )}
                     </div>
                   </div>

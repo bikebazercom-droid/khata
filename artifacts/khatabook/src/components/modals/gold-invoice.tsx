@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { Building2, CalendarDays, Check, ChevronDown, Download, FileText, Plus, ReceiptText, Share2, Trash2, UserRound } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useLanguage } from '@/lib/i18n';
+import { toEnglishDigits } from '@/lib/utils';
 import { saveGeneratedFileWithNative, shareGeneratedFileWithNative } from '@/lib/native-file-export';
 import { normalizePdfColors } from '@/lib/pdf-color-normalization';
 import { fitA4Content } from '@/lib/fit-a4-content';
@@ -78,7 +79,7 @@ const currencyCountryAliases: Record<string, string[]> = {
 function numberToWords(input: number, lang: string): string {
   const value = Math.max(0, Math.round(Number.isFinite(input) ? input : 0));
   if (lang !== 'en') {
-    return `মোট ${value.toLocaleString('bn-BD')} টাকা মাত্র`;
+    return `মোট ${value.toLocaleString('en-IN')} টাকা মাত্র`;
   }
   if (!value) return 'Zero';
   const small = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
@@ -193,11 +194,11 @@ export function GoldInvoice({ historyRecord, autoAction = 'open', viewOnly = fal
   };
   const vatSummaryLabel = `${labels.vat} (${data.vatRate.trim() || '0'}%)`;
   const locale = localeFor(lang);
-  const generatedAtText = new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }).format(generatedAt);
+  const generatedAtText = toEnglishDigits(new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }).format(generatedAt));
   const money = (value: number) => {
     const safeValue = Number.isFinite(value) ? value : 0;
     try {
-      const number = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(safeValue);
+      const number = toEnglishDigits(new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(safeValue));
       return `${chosenCurrency.symbol} ${number} ${chosenCurrency.code}`;
     } catch { return `${chosenCurrency.code} ${safeValue.toFixed(2)}`; }
   };
@@ -212,11 +213,11 @@ export function GoldInvoice({ historyRecord, autoAction = 'open', viewOnly = fal
       : (en ? 'Invoice saved to history.' : 'ইনভয়েস ইতিহাসে সংরক্ষণ হয়েছে।'));
     return true;
   };
-  const number = (value: number, digits = 2) => new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number.isFinite(value) ? value : 0);
+  const number = (value: number, digits = 2) => toEnglishDigits(new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number.isFinite(value) ? value : 0));
   const inputClass = 'mt-1.5 min-h-10 w-full rounded-xl border border-[#d9e0e8] bg-white px-3 py-2 text-[13px] font-medium text-[#20334f] outline-none transition focus:border-[#a97c18] focus:ring-4 focus:ring-[#d5ad48]/15 placeholder:text-[#9aa5b3]';
-  const numericInput = (testId: string, value: string, onChange: (value: string) => void, placeholder = '0', step = '0.001') => (
-    <input data-testid={testId} type="number" min="0" step={step} inputMode="decimal" value={value} placeholder={placeholder}
-      onChange={(event) => onChange(event.target.value.replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1'))} onKeyDown={(event) => { if (event.key === '-' || event.key === 'e' || event.key === 'E') event.preventDefault(); }}
+  const numericInput = (testId: string, value: string, onChange: (value: string) => void, placeholder = '0') => (
+    <input data-testid={testId} type="text" inputMode="decimal" value={toEnglishDigits(value)} placeholder={placeholder}
+      onChange={(event) => onChange(toEnglishDigits(event.target.value).replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1'))} onKeyDown={(event) => { if (event.key === '-' || event.key === 'e' || event.key === 'E') event.preventDefault(); }}
       className={inputClass} />
   );
   const field = (key: keyof GoldData, label: string, type = 'text', placeholder = '') => (
@@ -557,27 +558,27 @@ export function GoldInvoice({ historyRecord, autoAction = 'open', viewOnly = fal
           <div className="w-full space-y-4 pb-8">
             <div className="mb-4 flex items-center justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#a48a51]">{labels.details}</p><p className="mt-1 text-xs text-[#78869a]">{en ? 'Enter each piece once; calculations update as you type.' : 'প্রতিটি গয়নার তথ্য একবার দিন; টাইপ করার সঙ্গে হিসাব আপডেট হবে।'}</p></div><span className="flex h-9 w-9 items-center justify-center rounded-full border border-[#e4dcc9] bg-white text-[#9a741b]"><CalendarDays className="h-4 w-4" /></span></div>
             <section className="rounded-2xl border border-[#e6e1d5] bg-white p-3 shadow-[0_2px_12px_rgba(49,45,34,.035)] md:p-5">
-              {sectionTitle(UserRound, en ? '02 · BUYER' : '০২ · ক্রেতা', labels.customer)}
+              {sectionTitle(UserRound, '02 · BUYER', labels.customer)}
               <div data-testid="grid-gold-customer-fields" className="grid grid-cols-1 gap-x-3 gap-y-2.5 md:grid-cols-2">
                 {field('customerName', labels.customerName)}{field('customerPhone', labels.phone, 'tel')}{field('customerEmail', labels.email, 'email')}{field('customerId', labels.id)}{field('nationality', labels.nationality)}{field('country', labels.country)}
                 <label className="col-span-full block min-w-0 text-[11px] font-semibold text-[#58677a]">{labels.address}<textarea data-testid="input-gold-customerAddress" value={data.customerAddress} onChange={(event) => set('customerAddress', event.target.value)} className={`${inputClass} min-h-[58px] resize-y`} /></label>
               </div>
             </section>
             <section className="rounded-2xl border border-[#e6e1d5] bg-white p-3 shadow-[0_2px_12px_rgba(49,45,34,.035)] md:p-5">
-              <div className="mb-4 flex items-center justify-between">{sectionTitle(FileText, en ? '03 · LINE ITEMS' : '০৩ · আইটেম', labels.items)}<span className="rounded-full bg-[#f8f2e2] px-2.5 py-1 text-[10px] font-bold text-[#8d6c1d]">{lines.length} {en ? 'items' : 'টি'}</span></div>
+              <div className="mb-4 flex items-center justify-between">{sectionTitle(FileText, '03 · LINE ITEMS', labels.items)}<span className="rounded-full bg-[#f8f2e2] px-2.5 py-1 text-[10px] font-bold text-[#8d6c1d]">{lines.length} {en ? 'items' : 'টি'}</span></div>
               <div className="space-y-3">
                 {lines.map((line, index) => {
                   const calculated = calculations.values[index];
                   return <div key={line.id} data-testid={`card-gold-line-${line.id}`} className="rounded-xl border border-[#ece7dc] bg-[#fdfcf9] p-3">
                     <div className="mb-2 flex items-center justify-between"><span className="text-[10px] font-bold uppercase tracking-wider text-[#a2874d]">{en ? `Piece ${index + 1}` : `আইটেম ${index + 1}`}</span><button type="button" data-testid={`button-gold-remove-${line.id}`} disabled={lines.length === 1} onClick={() => setLines((current) => current.filter((item) => item.id !== line.id))} aria-label={labels.remove} className="flex h-8 w-8 items-center justify-center rounded-lg text-[#9a5c58] hover:bg-[#f8eae7] disabled:opacity-35"><Trash2 className="h-4 w-4" /></button></div>
                     <div data-testid={`grid-gold-item-fields-${line.id}`} className="grid grid-cols-1 gap-2 md:grid-cols-3">
-                      <label className="col-span-full block text-[11px] font-semibold text-[#58677a]">{labels.desc}<input data-testid={`input-gold-description-${line.id}`} value={line.description} onChange={(event) => updateLine(line.id, 'description', event.target.value)} placeholder={en ? 'e.g. 22K chain · stock code' : 'যেমন ২২ ক্যারেট চেইন · স্টক কোড'} className={inputClass} /></label>
+                      <label className="col-span-full block text-[11px] font-semibold text-[#58677a]">{labels.desc}<input data-testid={`input-gold-description-${line.id}`} value={line.description} onChange={(event) => updateLine(line.id, 'description', event.target.value)} placeholder="যেমন 22 ক্যারেট চেইন · stock code" className={inputClass} /></label>
                        <label className="block text-[11px] font-semibold text-[#58677a]">{labels.gross}{numericInput(`input-gold-gross-${line.id}`, line.gross, (value) => updateLine(line.id, 'gross', value))}
                           <select data-testid={`select-gold-weight-unit-${line.id}`} value={line.grossUnit} onChange={(event) => setLines((current) => current.map((item) => item.id === line.id ? { ...item, grossUnit: event.target.value as GoldLine['grossUnit'] } : item))} className="mt-1 min-h-10 w-full rounded-lg border border-[#e5dfd1] bg-white px-3 text-xs text-[#5a6574]">
                            <option value="g">{labels.grams}</option><option value="vori">{labels.vori}</option>
                          </select>
                        </label>
-                       <label className="block text-[11px] font-semibold text-[#58677a]">{labels.purity}<input data-testid={`input-gold-purity-${line.id}`} list={`gold-purity-options-${line.id}`} inputMode="decimal" value={line.purity} onChange={(event) => updateLine(line.id, 'purity', event.target.value)} className={inputClass} /><datalist id={`gold-purity-options-${line.id}`}><option value="0.916">22K</option><option value="0.875">21K</option><option value="0.750">18K</option><option value="0.999">24K</option><option value="0.958">23K</option><option value="1.000">Fine gold</option></datalist></label>
+                       <label className="block text-[11px] font-semibold text-[#58677a]">{labels.purity}<input data-testid={`input-gold-purity-${line.id}`} list={`gold-purity-options-${line.id}`} inputMode="decimal" value={toEnglishDigits(line.purity)} onChange={(event) => updateLine(line.id, 'purity', toEnglishDigits(event.target.value))} className={inputClass} /><datalist id={`gold-purity-options-${line.id}`}><option value="0.916">22K</option><option value="0.875">21K</option><option value="0.750">18K</option><option value="0.999">24K</option><option value="0.958">23K</option><option value="1.000">Fine gold</option></datalist></label>
                       <div className="flex items-end pb-1"><p className="w-full rounded-lg bg-[#f4f0e5] px-2.5 py-2 text-[10px] text-[#6c5b35]">{labels.pure}<b data-testid={`text-gold-pure-${line.id}`} className="ml-1 block text-[12px] text-[#1c304d]">{number(calculated.pure, 3)} g</b></p></div>
                        <label className="block text-[11px] font-semibold text-[#58677a]">{labels.makingRate}{numericInput(`input-gold-making-rate-${line.id}`, line.makingRate, (value) => updateLine(line.id, 'makingRate', value))}</label>
                        <label className="block text-[11px] font-semibold text-[#58677a]">{labels.makingAmount}{numericInput(`input-gold-making-amount-${line.id}`, line.makingAmount, (value) => updateLine(line.id, 'makingAmount', value))}</label>
@@ -590,20 +591,20 @@ export function GoldInvoice({ historyRecord, autoAction = 'open', viewOnly = fal
               </div>
             </section>
             <section className="rounded-2xl border border-[#e6e1d5] bg-white p-3 shadow-[0_2px_12px_rgba(49,45,34,.035)] md:p-5">
-              {sectionTitle(CalendarDays, en ? '04 · PAYMENT' : '০৪ · পেমেন্ট', labels.payment)}
+              {sectionTitle(CalendarDays, '04 · PAYMENT', labels.payment)}
               <div data-testid="grid-gold-payment-fields" className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <label className="block text-[11px] font-semibold text-[#58677a]">{labels.currency}
                   <div className="relative mt-1.5"><button type="button" data-testid="button-gold-currency" onClick={() => { setCurrencyOpen(!currencyOpen); setCurrencySearch(''); }} className="flex min-h-10 w-full items-center justify-between rounded-xl border border-[#d9e0e8] bg-white px-3 text-[13px] font-semibold text-[#20334f]"><span>{chosenCurrency.symbol} &nbsp;{chosenCurrency.code} · {chosenCurrency.name}</span><ChevronDown className="h-4 w-4" /></button>
                     {currencyOpen && <div className="absolute z-30 mt-1 w-full overflow-hidden rounded-xl border border-[#d9e0e8] bg-white shadow-xl"><input autoFocus data-testid="input-gold-currency-search" value={currencySearch} onChange={(event) => setCurrencySearch(event.target.value)} placeholder={labels.currencySearch} className="min-h-10 w-full border-b border-[#e5e8ec] px-3 text-xs outline-none" /><div className="max-h-52 overflow-y-auto p-1">{filteredCurrencies.length ? filteredCurrencies.slice(0, 100).map((option) => <button type="button" key={option.code} data-testid={`option-gold-currency-${option.code}`} onClick={() => { set('currency', option.code); setCurrencyOpen(false); }} className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs hover:bg-[#f8f4e9]"><span className="w-7 text-[#9a741b]">{option.symbol}</span><b>{option.code}</b><span className="truncate text-slate-500">{option.name}</span></button>) : <p className="px-3 py-4 text-xs text-slate-500">{labels.noCurrency}</p>}</div></div>}
                   </div>
                 </label>
-                <label className="block text-[11px] font-semibold text-[#58677a]">{labels.rate} ({chosenCurrency.symbol} {chosenCurrency.code}/g){numericInput('input-gold-metal-rate', data.metalRate, (value) => set('metalRate', value), '0', '0.01')}</label>
+                <label className="block text-[11px] font-semibold text-[#58677a]">{labels.rate} ({chosenCurrency.symbol} {chosenCurrency.code}/g){numericInput('input-gold-metal-rate', data.metalRate, (value) => set('metalRate', value), '0')}</label>
                 {field('date', labels.date, 'date')}
                 {field('place', labels.place)}
                 <label className="block text-[11px] font-semibold text-[#58677a]">{labels.method}<select data-testid="select-gold-payment" value={data.payment} onChange={(event) => set('payment', event.target.value)} className={inputClass}><option value="Cash Payment">{labels.cash}</option><option value="Bank Transfer">{labels.bank}</option><option value="Card Payment">{labels.card}</option><option value="Mobile Payment">{labels.mobilePay}</option><option value="Credit">{en ? 'Credit' : 'বাকি'}</option></select></label>
                 <label className="flex min-h-[42px] cursor-pointer items-center justify-between rounded-xl border border-[#e5e0d4] px-3 py-2"><span><b className="block text-[11px] text-[#46566d]">{labels.pending}</b><small className="text-[9px] text-[#8993a1]">{labels.pendingHint}</small></span><input data-testid="toggle-gold-pending" type="checkbox" checked={data.pending} onChange={(event) => set('pending', event.target.checked)} className="h-4 w-4 accent-[#a47c1b]" /></label>
                 <label className="col-span-full block text-[11px] font-semibold text-[#58677a]">{labels.notes}<textarea data-testid="input-gold-notes" value={data.notes} onChange={(event) => set('notes', event.target.value)} className={`${inputClass} min-h-[55px] resize-y`} /></label>
-                <label className="block text-[11px] font-semibold text-[#58677a]">{labels.discount}{numericInput('input-gold-discount', data.discount, (value) => set('discount', value), '0', '0.01')}</label>
+                <label className="block text-[11px] font-semibold text-[#58677a]">{labels.discount}{numericInput('input-gold-discount', data.discount, (value) => set('discount', value), '0')}</label>
               </div>
               <div className="mt-4 rounded-xl border border-[#e8e2d3] bg-[#fcfbf8] p-3">
                 <div className="mb-3 grid grid-cols-2 gap-2">
@@ -614,7 +615,7 @@ export function GoldInvoice({ historyRecord, autoAction = 'open', viewOnly = fal
                 <div className="flex items-center justify-between gap-3 border-t border-[#e7e2d5] py-1.5 text-[10px] text-[#68778a]">
                   <label htmlFor="input-gold-vat-rate" className="shrink-0">{labels.vatRate}</label>
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="inline-flex shrink-0 items-center gap-1"><span className="w-16">{numericInput('input-gold-vat-rate', data.vatRate, (value) => set('vatRate', value), '', '0.01')}</span>%</span>
+                    <span className="inline-flex shrink-0 items-center gap-1"><span className="w-16">{numericInput('input-gold-vat-rate', data.vatRate, (value) => set('vatRate', value), '')}</span>%</span>
                     <b data-testid="text-gold-vat" className="shrink-0 text-[#3c4d65]">{money(calculations.vat)}</b>
                   </div>
                 </div>

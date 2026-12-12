@@ -1,6 +1,6 @@
 import type { Party } from '@workspace/api-client-react';
 
-const bengaliIntegerFormatter = new Intl.NumberFormat('bn-BD', { useGrouping: false });
+const integerFormatter = new Intl.NumberFormat('en-BD', { useGrouping: false });
 
 export function getPartyActivityTime(party: Pick<Party, 'lastTransactionAt' | 'createdAt'>): number {
   const value = party.lastTransactionAt ?? party.createdAt;
@@ -27,7 +27,7 @@ export function formatRelativeEntryTime(
 
   const diffSec = Math.max(0, Math.floor((nowMs - timeMs) / 1000));
   const formatCount = (value: number) =>
-    lang === 'en' ? String(value) : bengaliIntegerFormatter.format(value);
+    integerFormatter.format(value);
 
   if (diffSec < 60) {
     const seconds = Math.max(1, diffSec);

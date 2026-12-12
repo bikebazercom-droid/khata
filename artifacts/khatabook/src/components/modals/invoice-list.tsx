@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Eye, Search, Trash2 } from 'lucide-react';
 import { useLanguage } from '@/lib/i18n';
+import { toEnglishDigits } from '@/lib/utils';
 import { deleteInvoiceHistory, INVOICE_HISTORY_EVENT, readInvoiceHistory, type InvoiceHistoryAction, type InvoiceHistoryRecord } from './invoice-history';
 
 export function InvoiceList({ onOpen }: { onOpen: (record: InvoiceHistoryRecord, action: InvoiceHistoryAction) => void }) {
@@ -20,8 +21,8 @@ export function InvoiceList({ onOpen }: { onOpen: (record: InvoiceHistoryRecord,
     `${record.customerName} ${record.customerPhone} ${record.number}`.toLowerCase().includes(search.toLowerCase()),
   ), [records, filter, search]);
   const money = (record: InvoiceHistoryRecord) => {
-    try { return new Intl.NumberFormat(lang === 'en' ? 'en-US' : 'bn-BD', { style: 'currency', currency: record.currency }).format(record.total); }
-    catch { return `${record.total.toFixed(2)} ${record.currency}`; }
+    try { return toEnglishDigits(new Intl.NumberFormat(lang === 'en' ? 'en-US' : 'bn-BD', { style: 'currency', currency: record.currency }).format(record.total)); }
+    catch { return toEnglishDigits(`${record.total.toFixed(2)} ${record.currency}`); }
   };
   return <main className="h-full overflow-auto bg-slate-50 p-3 md:p-6">
     <div className="mx-auto max-w-6xl">

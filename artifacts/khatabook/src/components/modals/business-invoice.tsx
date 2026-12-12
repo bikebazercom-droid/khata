@@ -5,6 +5,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useLanguage } from '@/lib/i18n';
+import { toEnglishDigits } from '@/lib/utils';
 import { saveGeneratedFileWithNative, shareGeneratedFileWithNative } from '@/lib/native-file-export';
 import { normalizePdfColors } from '@/lib/pdf-color-normalization';
 import { fitA4Content } from '@/lib/fit-a4-content';
@@ -210,13 +211,13 @@ const money = (value: number, currency: string, lang: string) => {
     const number = new Intl.NumberFormat(locale, { style: 'currency', currency }).formatToParts(value)
       .filter((part) => ['integer', 'group', 'decimal', 'fraction'].includes(part.type))
       .map((part) => part.value).join('');
-    return `${currencySymbol(currency, locale)} ${number} ${currency}`;
+    return `${currencySymbol(currency, locale)} ${toEnglishDigits(number)} ${currency}`;
   } catch {
-    return `${currency} ${new Intl.NumberFormat(localeForLanguage(lang), { maximumFractionDigits: 2 }).format(value)}`;
+    return `${currency} ${toEnglishDigits(new Intl.NumberFormat(localeForLanguage(lang), { maximumFractionDigits: 2 }).format(value))}`;
   }
 };
 const dateLabel = (value: string, lang: string) =>
-  value ? new Date(`${value}T12:00:00`).toLocaleDateString(localeForLanguage(lang)) : '—';
+  value ? toEnglishDigits(new Date(`${value}T12:00:00`).toLocaleDateString(localeForLanguage(lang))) : '—';
 
 export function BusinessInvoice({ historyRecord, autoAction = 'open', viewOnly = false, onGenerated }: { historyRecord?: InvoiceHistoryRecord; autoAction?: InvoiceHistoryAction; viewOnly?: boolean; onGenerated?: () => void }) {
   const { lang } = useLanguage();
@@ -608,7 +609,7 @@ export function BusinessInvoice({ historyRecord, autoAction = 'open', viewOnly =
               <span className="flex h-9 w-9 items-center justify-center rounded-full border border-[#d8e2ee] bg-white text-[#45668f]"><FileText className="h-4 w-4" /></span>
             </div>
             <section className="rounded-2xl border border-[#e2e8f0] bg-white p-3 shadow-[0_2px_10px_rgba(37,61,92,.035)] md:p-5">
-              {sectionHeading(UserRound, en ? '02 · Customer' : '০২ · গ্রাহক', labels.billTo)}
+              {sectionHeading(UserRound, '02 · Customer', labels.billTo)}
               <div data-testid="grid-invoice-customer-fields" className="grid gap-x-3.5 gap-y-3 md:grid-cols-2">
                 {field('customer', labels.customer)}{field('customerPhone', labels.customerPhone)}
                 <label className="block min-w-0 text-[12px] font-semibold text-[#55657b]">{labels.customerIdType}
@@ -623,7 +624,7 @@ export function BusinessInvoice({ historyRecord, autoAction = 'open', viewOnly =
               </div>
             </section>
             <section className="rounded-2xl border border-[#e2e8f0] bg-white p-3 shadow-[0_2px_10px_rgba(37,61,92,.035)] md:p-5">
-              {sectionHeading(CalendarDays, en ? '03 · Reference' : '০৩ · তারিখ ও নম্বর', en ? 'Invoice information' : 'ইনভয়েসের তথ্য')}
+              {sectionHeading(CalendarDays, '03 · Reference', en ? 'Invoice information' : 'ইনভয়েসের তথ্য')}
               <div data-testid="grid-invoice-reference-fields" className="grid gap-x-3.5 gap-y-3 md:grid-cols-2">
                 {field('date', labels.date, 'date')}
                 {field('paymentTerms', labels.paymentTerms)}
@@ -660,7 +661,7 @@ export function BusinessInvoice({ historyRecord, autoAction = 'open', viewOnly =
             </section>
             <section className="rounded-2xl border border-[#e2e8f0] bg-white p-3 shadow-[0_2px_10px_rgba(37,61,92,.035)] md:p-5">
               <div className="mb-4 flex items-center justify-between gap-3">
-                {sectionHeading(ReceiptText, en ? '04 · Items' : '০৪ · পণ্য', en ? 'What are you billing?' : 'কোন পণ্যের বিল?')}
+                {sectionHeading(ReceiptText, '04 · Items', en ? 'What are you billing?' : 'কোন পণ্যের বিল?')}
                 <span className="mb-4 rounded-full bg-[#f0f4f9] px-2.5 py-1 text-[11px] font-bold text-[#6a7c94]">{lines.length} {labels.item}</span>
               </div>
               <div className="space-y-3">
@@ -672,10 +673,10 @@ export function BusinessInvoice({ historyRecord, autoAction = 'open', viewOnly =
                     </div>
                     <div className="grid grid-cols-1 items-end gap-2.5 md:grid-cols-[minmax(0,1fr)_110px]">
                       <label className="min-w-0 text-[12px] font-semibold text-[#55657b]">{labels.description}
-                        <input data-testid={`input-invoice-item-description-${line.id}`} value={line.description} onChange={(e) => setLines((items) => items.map((item) => item.id === line.id ? { ...item, description: e.target.value } : item))} placeholder={en ? 'e.g. Rice, 5 kg' : 'যেমন: চাল, ৫ কেজি'} className={inputClass} />
+                        <input data-testid={`input-invoice-item-description-${line.id}`} value={line.description} onChange={(e) => setLines((items) => items.map((item) => item.id === line.id ? { ...item, description: e.target.value } : item))} placeholder="যেমন: চাল, 5 kg" className={inputClass} />
                       </label>
                       <label className="text-[12px] font-semibold text-[#55657b]">{labels.amount}
-                        <input data-testid={`input-invoice-item-amount-${line.id}`} type="number" min="0" step="0.01" value={line.amount} onChange={(e) => setLines((items) => items.map((item) => item.id === line.id ? { ...item, amount: e.target.value } : item))} placeholder="0.00" className={`${inputClass} text-right tabular-nums`} />
+                        <input data-testid={`input-invoice-item-amount-${line.id}`} type="text" inputMode="decimal" value={toEnglishDigits(line.amount)} onChange={(e) => setLines((items) => items.map((item) => item.id === line.id ? { ...item, amount: toEnglishDigits(e.target.value).replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1') } : item))} placeholder="0.00" className={`${inputClass} text-right tabular-nums`} />
                       </label>
                     </div>
                     <label className="mt-3 flex min-h-9 cursor-pointer items-center gap-2 text-[12px] font-medium text-[#596b83]">

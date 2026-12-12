@@ -89,7 +89,7 @@ describe('gold invoice', () => {
 
     expect(screen.getByTestId('text-gold-pure-1')).toHaveTextContent('91.334 g');
     expect(screen.getByTestId('text-gold-line-total-1')).toHaveTextContent('44,570.37');
-    expect(screen.getByTestId('input-gold-vat-rate')).toHaveValue(5);
+    expect(screen.getByTestId('input-gold-vat-rate')).toHaveValue('5');
     expect(screen.getByTestId('text-gold-total')).toHaveTextContent('46,798.89');
     expect(screen.getByText(/Gold value \(99\.71g gross ×/i)).toBeInTheDocument();
 

@@ -4,6 +4,7 @@ import { ArrowLeft, RefreshCw, Trash2 } from 'lucide-react';
 import { useListParties, getListPartiesQueryKey } from '@workspace/api-client-react';
 import { toast } from 'sonner';
 import { useAppAuth } from '@/App';
+import { toEnglishDigits } from '@/lib/utils';
 import { useBusinessContext } from '@/lib/businessContext';
 import { businessScopedQueryKey } from '@/lib/businessQueryKey';
 import {
@@ -22,7 +23,7 @@ function formatCreatedAt(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? 'তারিখ জানা নেই'
-    : date.toLocaleString('bn-BD', { dateStyle: 'medium', timeStyle: 'short', hour12: true });
+    : toEnglishDigits(date.toLocaleString('bn-BD', { dateStyle: 'medium', timeStyle: 'short', hour12: true }));
 }
 
 export function RejectedDraftsPage() {
@@ -78,7 +79,7 @@ export function RejectedDraftsPage() {
   const discard = async (entry: QueuedEntry) => {
     if (!userId || !selectedBusinessId) return;
     const partyName = partyNames.get(entry.partyId) ?? 'এই খসড়ার হিসাব';
-    const amount = Number(entry.data.amount).toLocaleString('bn-BD');
+    const amount = toEnglishDigits(Number(entry.data.amount).toLocaleString('bn-BD'));
     const confirmed = window.confirm(
       `${partyName} · ৳${amount} খসড়াটি ব্রাউজার থেকে মুছে ফেলবেন? এটি ফিরিয়ে আনা যাবে না।`,
     );
@@ -165,7 +166,7 @@ export function RejectedDraftsPage() {
         <div className="space-y-3">
           {entries.map((entry) => {
             const partyName = partyNames.get(entry.partyId) ?? 'হিসাবটি আর উপলভ্য নেই';
-            const amount = Number(entry.data.amount).toLocaleString('bn-BD');
+            const amount = toEnglishDigits(Number(entry.data.amount).toLocaleString('bn-BD'));
             const direction = entry.data.type === 'YOU_GAVE'
               ? 'আপনি দিয়েছেন'
               : entry.data.type === 'YOU_GOT'

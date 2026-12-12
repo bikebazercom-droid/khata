@@ -897,7 +897,7 @@ export function StaffDeploymentPage() {
                         </div>
                         <div>
                           <p className="font-bold text-slate-900 text-[16px]">{member.name}</p>
-                          <p className="text-[11px] text-slate-400 font-medium">#{isEnglish ? '1' : '১'} — {isEnglish ? 'Stays here until deployed' : 'ডিউটি না দেওয়া পর্যন্ত এখানেই থাকবেন'}</p>
+                          <p className="text-[11px] text-slate-400 font-medium">#1 — {isEnglish ? 'Stays here until deployed' : 'ডিউটি না দেওয়া পর্যন্ত এখানেই থাকবেন'}</p>
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -1392,7 +1392,7 @@ export function StaffDeploymentPage() {
             <AlertDialogDescription>
               {isEnglish ? 'Remove ' : 'আপনি কি এই স্টাফের নাম সম্পূর্ণ ডিলিট করতে চান? '}
               <span className="font-semibold text-slate-800">{deleteTarget?.name}</span>
-              {isEnglish ? ' from the duty queue? The next person will move to #1. Existing logs will remain.' : '-কে ডিউটি লাইন থেকে সরিয়ে দেওয়া হবে এবং পরবর্তী জন স্বয়ংক্রিয়ভাবে #১ হবেন। পুরনো লগ মুছবে না।'}
+              {isEnglish ? ' from the duty queue? The next person will move to #1. Existing logs will remain.' : '-কে ডিউটি লাইন থেকে সরিয়ে দেওয়া হবে এবং পরবর্তী জন স্বয়ংক্রিয়ভাবে #1 হবেন। পুরনো লগ মুছবে না।'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1568,13 +1568,9 @@ export function StaffDeploymentPage() {
 
 // ── PDF helpers ───────────────────────────────────────────────────────────────
 
-/** Convert ASCII digits to Bangla numerals (e.g. 42 → ৪২). */
-function toBangla(n: number): string {
-  const map: Record<string, string> = {
-    '0': '০', '1': '১', '2': '২', '3': '৩', '4': '৪',
-    '5': '৫', '6': '৬', '7': '৭', '8': '৮', '9': '৯',
-  };
-  return String(n).replace(/[0-9]/g, d => map[d]);
+/** Keep exported staff report counts in the same ASCII digit style as the app. */
+function formatCount(n: number): string {
+  return String(n);
 }
 
 /**
@@ -1690,7 +1686,7 @@ function buildPdfHtml({
             ${topBdr};background:${cntBg};width:13%">
           <span style="font-size:20px;font-weight:900;color:${NAV};
                        display:block;line-height:1.1">
-            ${toBangla(dest.count)}
+            ${formatCount(dest.count)}
           </span>
           <span style="font-size:10px;font-weight:700;color:#4B70B0">জন</span>
         </td>`;
@@ -1712,7 +1708,7 @@ function buildPdfHtml({
         </td>
         <td style="padding:9px 14px;text-align:center;${i % 2 === 0 ? `background:${CNT_E}` : `background:${CNT_O}`};
             border-top:1px solid #e2e8f0">
-          <span style="font-size:18px;font-weight:900;color:${NAV}">${toBangla(count)}</span>
+          <span style="font-size:18px;font-weight:900;color:${NAV}">${formatCount(count)}</span>
           <span style="font-size:11px;font-weight:600;color:#4B70B0"> জন</span>
         </td>
       </tr>`;
@@ -1743,19 +1739,19 @@ function buildPdfHtml({
       <!-- ═══ Summary strip ═══ -->
       <div style="display:flex;gap:0;border:1px solid #e2e8f0;border-top:none">
         <div style="flex:1;padding:14px 8px;text-align:center;border-right:1px solid #e2e8f0">
-          <p style="font-size:26px;font-weight:900;color:${NAV};margin:0">${toBangla(monthLogs.length)}</p>
+          <p style="font-size:26px;font-weight:900;color:${NAV};margin:0">${formatCount(monthLogs.length)}</p>
           <p style="font-size:10px;color:#64748b;margin:4px 0 0;font-weight:600">মোট ডিউটি</p>
         </div>
         <div style="flex:1;padding:14px 8px;text-align:center;border-right:1px solid #e2e8f0">
-          <p style="font-size:26px;font-weight:900;color:#059669;margin:0">${toBangla(groups.size)}</p>
+          <p style="font-size:26px;font-weight:900;color:#059669;margin:0">${formatCount(groups.size)}</p>
           <p style="font-size:10px;color:#64748b;margin:4px 0 0;font-weight:600">কার্যদিন</p>
         </div>
         <div style="flex:1;padding:14px 8px;text-align:center;border-right:1px solid #e2e8f0">
-          <p style="font-size:26px;font-weight:900;color:#f59e0b;margin:0">${toBangla(uniqueDests)}</p>
+          <p style="font-size:26px;font-weight:900;color:#f59e0b;margin:0">${formatCount(uniqueDests)}</p>
           <p style="font-size:10px;color:#64748b;margin:4px 0 0;font-weight:600">গন্তব্য</p>
         </div>
         <div style="flex:1;padding:14px 8px;text-align:center">
-          <p style="font-size:26px;font-weight:900;color:#7c3aed;margin:0">${toBangla(queueRemaining)}</p>
+          <p style="font-size:26px;font-weight:900;color:#7c3aed;margin:0">${formatCount(queueRemaining)}</p>
           <p style="font-size:10px;color:#64748b;margin:4px 0 0;font-weight:600">লাইনে আছেন</p>
         </div>
       </div>
@@ -1768,7 +1764,7 @@ function buildPdfHtml({
             তারিখ ও গন্তব্য অনুযায়ী ডিউটি বিবরণ
           </p>
           <span style="color:rgba(255,255,255,0.55);font-size:10px;font-weight:600">
-            ${toBangla(monthLogs.length)} টি এন্ট্রি
+            ${formatCount(monthLogs.length)} টি এন্ট্রি
           </span>
         </div>
         <table style="width:100%;border-collapse:collapse;border:1px solid #e2e8f0;border-top:none">
@@ -1836,7 +1832,7 @@ function buildPdfHtml({
           <span style="color:${DARK};font-size:12px;font-weight:900">✓</span>
         </div>
         <p style="color:rgba(255,255,255,0.75);font-size:10px;font-weight:600;margin:0">
-          ১০০% নিরাপদ ও সুরক্ষিত Banglakhata — তৈরি হয়েছে:
+          100% নিরাপদ ও সুরক্ষিত Banglakhata — তৈরি হয়েছে:
           ${format(new Date(), 'd MMM yyyy, hh:mm a', { locale: bn })}
         </p>
       </div>

@@ -388,7 +388,7 @@ export function BengaliLedgerScanner({ onClose, onSuccess }: Props) {
                             value={item.editAmount}
                             onChange={(e) => updateField(item._id, 'editAmount', e.target.value)}
                             className="w-full pl-7 pr-3 py-1.5 text-right text-[15px] font-bold text-slate-800 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1B3A6B]/20 disabled:opacity-60"
-                            placeholder="০"
+                            placeholder="0"
                           />
                         </div>
                       </div>

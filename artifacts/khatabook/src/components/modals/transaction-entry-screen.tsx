@@ -25,7 +25,7 @@ import {
 import { ChevronLeft, Camera, X, ArrowLeftRight, FileText, FolderOpen, Image as ImageIcon } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
-import { cn, evaluateCalculatorExpression, formatExpressionForDisplay, toBengaliDigits, trimNumberForExpression } from '@/lib/utils';
+import { cn, evaluateCalculatorExpression, formatExpressionForDisplay, trimNumberForExpression } from '@/lib/utils';
 import { applyBalanceDelta, shiftSummaryForPartyChange } from '@/lib/optimistic';
 import { CameraCaptureModal } from '@/components/modals/camera-capture-modal';
 import { Textarea } from '@/components/ui/textarea';
@@ -45,6 +45,18 @@ import { useLanguage } from '@/lib/i18n';
 type KeyKind = 'digit' | 'muted' | 'accent';
 type KeyDef = { label: string; value: string; kind: KeyKind };
 type TextSelection = { start: number; end: number };
+const ENTRY_OVERLAY_HISTORY_KEY = '__banglakhata_transaction_entry_overlay__';
+let entryOverlaySequence = 0;
+
+function postEntryOverlayState(active: boolean) {
+  const bridge = (window as Window & {
+    ReactNativeWebView?: { postMessage: (message: string) => void };
+  }).ReactNativeWebView;
+  bridge?.postMessage(JSON.stringify({
+    type: 'banglakhata-transaction-entry-overlay',
+    active,
+  }));
+}
 
 function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -283,6 +295,7 @@ export function TransactionEntryScreen({
     }
     return format(new Date(), 'yyyy-MM-dd');
   });
+  const initialDueDateRef = useRef(dueDate);
   const [showError, setShowError] = useState(false);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [isAttachOptionsOpen, setIsAttachOptionsOpen] = useState(false);
@@ -343,6 +356,12 @@ export function TransactionEntryScreen({
   // presses back with a dirty edit-mode form.
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [showUnlinkConfirm, setShowUnlinkConfirm] = useState(false);
+  const [entryOverlayId] = useState(() => `entry-${++entryOverlaySequence}`);
+  const entryHistoryMarkerActiveRef = useRef(false);
+  const allowHistoryPopRef = useRef(false);
+  const isDirtyRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const handleToggleAdjustment = useCallback(() => {
     if (isEditMode && initialEntry?.isTransfer && isTransferMode) {
@@ -372,8 +391,8 @@ export function TransactionEntryScreen({
   // Sub-bar formula text — always shows the full expression + live result
   // e.g. "500× = 500", "500×100 = 50000", and after = stays as "500×100 = 50000".
   const formulaPreviewText = useMemo(() => {
-    const toDisplay = (s: string) => isEnglish ? formatExpressionForDisplay(s) : toBengaliDigits(formatExpressionForDisplay(s));
-    if (!expression) return isEnglish ? lastFormulaText : toBengaliDigits(lastFormulaText);
+    const toDisplay = (s: string) => formatExpressionForDisplay(s);
+    if (!expression) return lastFormulaText;
     const displayExpr = toDisplay(expression);
     // Evaluate — strip trailing operator for partial expressions
     const directResult = evaluateCalculatorExpression(expression);
@@ -382,47 +401,115 @@ export function TransactionEntryScreen({
         ? directResult
         : evaluateCalculatorExpression(expression.replace(/[+\-*/]+$/, ''));
     if (partialResult === null) return displayExpr;
-    return `${displayExpr} = ${isEnglish ? trimNumberForExpression(partialResult) : toBengaliDigits(trimNumberForExpression(partialResult))}`;
-  }, [expression, lastFormulaText, isEnglish]);
+    return `${displayExpr} = ${trimNumberForExpression(partialResult)}`;
+  }, [expression, lastFormulaText]);
 
-  // True when any editable field differs from the entry's original saved value.
-  // Only meaningful in edit mode — always false in create mode.
-  // Must live after `liveResult` and `formulaPreviewText` which it depends on.
+  // Protect both new and edited entries from accidental back navigation.
   const isDirty = useMemo(() => {
-    if (!isEditMode || !initialEntry) return false;
     if (selectedBillFile) return true;
 
-    // Amount: compare the live evaluated result against the stored amount.
-    const currentAmount =
-      memoryHistory.length > 0 ? memoryValue : (liveResult ?? 0);
-    if (Math.abs(currentAmount - initialEntry.amount) > 0.001) return true;
+    if (isEditMode && initialEntry) {
+      const currentAmount =
+        memoryHistory.length > 0 ? memoryValue : (liveResult ?? 0);
+      if (Math.abs(currentAmount - initialEntry.amount) > 0.001) return true;
+      if (isTransferMode !== Boolean(initialEntry.isTransfer)) return true;
+      if (isTransferMode && transferPartyId !== (initialEntry.transferPartyId ?? null)) return true;
+      if (description !== (initialEntry.description ?? '')) return true;
 
-    // Adjustment state and the selected counterparty are editable too.
-    if (isTransferMode !== Boolean(initialEntry.isTransfer)) return true;
-    if (isTransferMode && transferPartyId !== (initialEntry.transferPartyId ?? null)) return true;
+      const initialDateStr = format(
+        new Date((initialEntry.dueDate ?? initialEntry.createdAt) as string),
+        'yyyy-MM-dd',
+      );
+      if (dueDate !== initialDateStr) return true;
 
-    // Description
-    if (description !== (initialEntry.description ?? '')) return true;
+      const initialBillDisplay = initialEntry.billImage
+        ? (billImageSrc(initialEntry.billImage) ?? null)
+        : null;
+      if (billImage !== initialBillDisplay) return true;
+      return false;
+    }
 
-    // Transaction date
-    const initialDateStr = format(
-      new Date((initialEntry.dueDate ?? initialEntry.createdAt) as string),
-      'yyyy-MM-dd',
-    );
-    if (dueDate !== initialDateStr) return true;
-
-    // Bill image (user attached a new image or removed the existing one)
-    const initialBillDisplay = initialEntry.billImage
-      ? (billImageSrc(initialEntry.billImage) ?? null)
-      : null;
-    if (billImage !== initialBillDisplay) return true;
-
-    return false;
+    return expression.length > 0
+      || memoryHistory.length > 0
+      || description.length > 0
+      || dueDate !== initialDueDateRef.current
+      || billImage !== null
+      || isTransferMode
+      || transferPartyId !== null;
   }, [
     isEditMode, initialEntry,
     memoryHistory.length, memoryValue, liveResult,
-    description, dueDate, billImage, selectedBillFile, isTransferMode, transferPartyId,
+    expression, description, dueDate, billImage, selectedBillFile, isTransferMode, transferPartyId,
   ]);
+  isDirtyRef.current = isDirty;
+
+  const closeEntryScreen = useCallback(() => {
+    if (entryHistoryMarkerActiveRef.current) {
+      entryHistoryMarkerActiveRef.current = false;
+      allowHistoryPopRef.current = true;
+      window.history.back();
+    }
+    postEntryOverlayState(false);
+    onCloseRef.current();
+  }, []);
+
+  const requestEntryClose = useCallback(() => {
+    if (isDirtyRef.current) {
+      setShowExitConfirm(true);
+      return;
+    }
+    closeEntryScreen();
+  }, [closeEntryScreen]);
+
+  useLayoutEffect(() => {
+    const currentState = window.history.state;
+    const baseState = currentState && typeof currentState === 'object'
+      ? currentState as Record<string, unknown>
+      : {};
+    if (baseState[ENTRY_OVERLAY_HISTORY_KEY] !== entryOverlayId) {
+      window.history.pushState(
+        { ...baseState, [ENTRY_OVERLAY_HISTORY_KEY]: entryOverlayId },
+        '',
+        window.location.href,
+      );
+    }
+    entryHistoryMarkerActiveRef.current = true;
+    postEntryOverlayState(true);
+
+    const handlePopState = () => {
+      if (allowHistoryPopRef.current) {
+        allowHistoryPopRef.current = false;
+        return;
+      }
+      if (!entryHistoryMarkerActiveRef.current) return;
+
+      entryHistoryMarkerActiveRef.current = false;
+      if (isDirtyRef.current) {
+        const previousState = window.history.state;
+        const restoredState = previousState && typeof previousState === 'object'
+          ? previousState as Record<string, unknown>
+          : {};
+        window.history.pushState(
+          { ...restoredState, [ENTRY_OVERLAY_HISTORY_KEY]: entryOverlayId },
+          '',
+          window.location.href,
+        );
+        entryHistoryMarkerActiveRef.current = true;
+        postEntryOverlayState(true);
+        setShowExitConfirm(true);
+        return;
+      }
+
+      postEntryOverlayState(false);
+      onCloseRef.current();
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      postEntryOverlayState(false);
+    };
+  }, [entryOverlayId]);
 
   // The authoritative amount used for saving and the header title — always
   // the fully-evaluated expression result, or the memory total.
@@ -690,7 +777,7 @@ export function TransactionEntryScreen({
             ),
           );
           clearMemory();
-          onClose();
+          closeEntryScreen();
         } catch (error) {
           console.error('Could not update offline entry:', error);
           toast.error('অফলাইন এন্ট্রি আপডেট করা যায়নি');
@@ -769,7 +856,7 @@ export function TransactionEntryScreen({
 
     // ── 3. Close edit overlay immediately ────────────────────────────────
     clearMemory();
-    onClose();
+    closeEntryScreen();
 
     // Capture refs before any state is cleared so the async block can
     // access them even after unmount.
@@ -882,7 +969,7 @@ export function TransactionEntryScreen({
     initialEntry, queuedEntry, memoryHistory.length, memoryValue, expression,
     partyId, type, description, dueDate, billImage,
     selectedBillFile,
-    queryClient, clearMemory, onClose, BASE, isOnline, selectedBusinessId,
+    queryClient, clearMemory, closeEntryScreen, BASE, isOnline, selectedBusinessId,
     isTransferMode, transferPartyId, transferPartyList, canAdjustSource,
     partyRole, partyRoleLabel, userRole, adjustmentPartyIds,
   ]);
@@ -1002,7 +1089,7 @@ export function TransactionEntryScreen({
       uploadedCreateImageRef.current = null;
       pendingBase64Ref.current = null;
       clearMemory();
-      onClose();
+      closeEntryScreen();
     } catch (error) {
       console.error('Online ledger entry save failed:', error);
       if (isLedgerAmountLimitError(error)) {
@@ -1017,7 +1104,7 @@ export function TransactionEntryScreen({
     } finally {
       savingRef.current = false;
     }
-  }, [memoryHistory.length, memoryValue, expression, partyId, partyRole, partyRoleLabel, transferPartyList, type, description, dueDate, clearMemory, onClose, isTransferMode, transferPartyId, canAdjustSource, userRole, adjustmentPartyIds, userId, selectedBusinessId, queryClient, selectedBillFile]);
+  }, [memoryHistory.length, memoryValue, expression, partyId, partyRole, partyRoleLabel, transferPartyList, type, description, dueDate, clearMemory, closeEntryScreen, isTransferMode, transferPartyId, canAdjustSource, userRole, adjustmentPartyIds, userId, selectedBusinessId, queryClient, selectedBillFile]);
 
   return (
     <div className="absolute inset-0 z-50 bg-[#f8fafc] flex flex-col">
@@ -1025,8 +1112,9 @@ export function TransactionEntryScreen({
       <div className="flex items-center gap-2 px-3 pb-3 pt-[calc(0.75rem+var(--safe-top))] bg-white border-b border-slate-100 shrink-0">
         <button
           type="button"
-          onClick={isEditMode && isDirty ? () => setShowExitConfirm(true) : onClose}
+          onClick={requestEntryClose}
           aria-label="পিছনে যান"
+          data-testid="button-entry-back"
           className={cn('w-9 h-9 shrink-0 rounded-full flex items-center justify-center active:scale-95 transition-all', isGet ? 'text-emerald-600' : 'text-red-500')}
         >
           <ChevronLeft className="w-6 h-6" />
@@ -1056,9 +1144,7 @@ export function TransactionEntryScreen({
               spellCheck={false}
               aria-label={t('amountPlaceholder')}
               data-testid="input-transaction-amount"
-              value={isEnglish
-                ? formatExpressionForDisplay(expression).replace(/-/g, '−')
-                : toBengaliDigits(formatExpressionForDisplay(expression).replace(/-/g, '−'))}
+              value={formatExpressionForDisplay(expression).replace(/-/g, '−')}
               onChange={handleAmountChange}
               onSelect={captureAmountSelection}
               onClick={captureAmountSelection}
@@ -1469,31 +1555,34 @@ export function TransactionEntryScreen({
         </div>
       </div>
 
-      {/* ── Exit confirmation (edit mode only) ─────────────────────────
-          Shown when the user presses ← with unsaved edits. Choosing
-          "হ্যাঁ" fires handleUpdate (save + close); "না" discards and
-          closes. Dismissing the dialog (tap outside / Escape) returns
-          the user to the edit form so they can keep working.           */}
-      {isEditMode && (
+      {/* Protect new and edited entries when a back gesture would discard changes. */}
+      {(isEditMode || isDirty) && (
         <AlertDialog open={showExitConfirm} onOpenChange={setShowExitConfirm}>
           <AlertDialogContent className="max-w-sm rounded-2xl">
             <AlertDialogHeader>
               <AlertDialogTitle className="text-slate-800">
-                পরিবর্তন সংরক্ষণ করবেন?
+                {t('unsavedEntryTitle')}
               </AlertDialogTitle>
               <AlertDialogDescription className="text-slate-600">
-                আপনি কি পরিবর্তনগুলো সংরক্ষণ করতে চান? না করলে এডিট বাতিল হবে।
+                {t('unsavedEntryDescription')}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              {/* "না" — discard edits and exit */}
               <AlertDialogCancel
                 className="font-bold"
-                onClick={onClose}
+                data-testid="button-keep-entry-editing"
               >
-                না, বাতিল করুন
+                {t('keepEditing')}
               </AlertDialogCancel>
-              {/* "হ্যাঁ" — save then exit */}
+              <button
+                type="button"
+                data-testid="button-discard-entry"
+                onClick={closeEntryScreen}
+                className="inline-flex items-center justify-center rounded-md bg-slate-100 px-4 py-2 text-sm font-bold text-slate-800 transition-colors hover:bg-slate-200"
+              >
+                {t('discardEntry')}
+              </button>
+              {isEditMode && (
               <button
                 type="button"
                 onClick={() => {
@@ -1505,8 +1594,9 @@ export function TransactionEntryScreen({
                   isGet ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-500 hover:bg-red-600',
                 )}
               >
-                হ্যাঁ, সংরক্ষণ করুন
+                {t('saveAndExit')}
               </button>
+              )}
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

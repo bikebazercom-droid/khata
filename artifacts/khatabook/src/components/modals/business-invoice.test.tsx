@@ -77,7 +77,7 @@ describe('business invoice', () => {
     fireEvent.change(screen.getByTestId('input-invoice-item-amount-1'), { target: { value: '100' } });
     fireEvent.click(screen.getByTestId('checkbox-invoice-item-taxed-1'));
     fireEvent.change(screen.getByTestId('input-invoice-taxRate'), { target: { value: '10' } });
-    expect(screen.getByTestId('input-invoice-item-amount-1')).toHaveValue(100);
+    expect(screen.getByTestId('input-invoice-item-amount-1')).toHaveValue('100');
     expect(screen.getByTestId('checkbox-invoice-item-taxed-1')).toBeChecked();
     expect(screen.queryByTestId('printable-invoice')).not.toBeInTheDocument();
     expect(screen.queryByTestId('button-invoice-mobile-view')).not.toBeInTheDocument();

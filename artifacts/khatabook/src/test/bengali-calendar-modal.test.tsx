@@ -21,9 +21,9 @@ describe('BengaliCalendarModal', () => {
 
     expect(screen.getByRole('dialog', { name: 'আরম্ভের তারিখ নির্বাচন করুন' })).toBeTruthy();
     expect(screen.getByText(/শুক্র/).textContent).toContain('অক্টো.');
-    expect(formatBengaliDateInput(selectedDate)).toBe('২ অক্টো. ২০২৬');
+    expect(formatBengaliDateInput(selectedDate)).toBe('2 অক্টো. 2026');
 
-    fireEvent.click(screen.getByRole('button', { name: '৩ অক্টোবর ২০২৬' }));
+    fireEvent.click(screen.getByRole('button', { name: '3 অক্টোবর 2026' }));
     expect(onConfirm).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'ঠিক আছে' }));
@@ -43,7 +43,7 @@ describe('BengaliCalendarModal', () => {
         onClear={onClear}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: '৩ অক্টোবর ২০২৬' }));
+    fireEvent.click(screen.getByRole('button', { name: '3 অক্টোবর 2026' }));
     fireEvent.click(screen.getByRole('button', { name: 'বাতিল করুন' }));
     expect(onCancel).toHaveBeenCalledOnce();
     expect(onConfirm).not.toHaveBeenCalled();

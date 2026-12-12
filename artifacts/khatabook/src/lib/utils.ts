@@ -34,29 +34,43 @@ export function toBengaliDigits(str: string): string {
   return str.split('').map(ch => EN_TO_BN[ch] ?? ch).join('');
 }
 
-/**
- * Formats a number in Bengali digits with Indian-style grouping
- * (used in Bangladesh: lakhs/crores).
- *
- * - Whole numbers show no decimal places  (২,৫০০)
- * - Decimal amounts show exactly 2 places (২,৩৩২.৮২)
- */
-export function formatBengaliNumber(amount: number): string {
-  const hasDecimal = !Number.isInteger(amount);
-  const formatted = new Intl.NumberFormat('en-IN', {
-    minimumFractionDigits: hasDecimal ? 2 : 0,
-    maximumFractionDigits: 2,
-  }).format(amount);
-  return toBengaliDigits(formatted);
+const BN_TO_EN: Readonly<Record<string, string>> = {
+  '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4',
+  '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9',
+};
+
+/** Converts Bengali numerals to ASCII digits without changing other text. */
+export function toEnglishDigits(value: string): string {
+  return value.replace(/[০-৯]/g, (digit) => BN_TO_EN[digit] ?? digit);
 }
 
 /**
- * Formats a monetary amount with the ৳ prefix and Bengali digits.
- * Examples:  2500   → ৳২,৫০০
- *            2332.82 → ৳২,৩৩২.৮২
+ * Formats a number with ASCII digits and Indian-style grouping
+ * (used in Bangladesh: lakhs/crores), regardless of the selected language.
+ *
+ * - Whole numbers show no decimal places  (2,500)
+ * - Decimal amounts show exactly 2 places (2,332.82)
+ */
+export function formatEnglishNumber(amount: number): string {
+  const hasDecimal = !Number.isInteger(amount);
+  return new Intl.NumberFormat('en-IN', {
+    minimumFractionDigits: hasDecimal ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(amount);
+}
+
+/** @deprecated Use formatEnglishNumber; retained for existing imports. */
+export function formatBengaliNumber(amount: number): string {
+  return formatEnglishNumber(amount);
+}
+
+/**
+ * Formats a monetary amount with the ৳ prefix and ASCII digits.
+ * Examples:  2500   → ৳2,500
+ *            2332.82 → ৳2,332.82
  */
 export function formatCurrency(amount: number): string {
-  return `৳${formatBengaliNumber(amount)}`;
+  return `৳${formatEnglishNumber(amount)}`;
 }
 
 /**
@@ -65,13 +79,13 @@ export function formatCurrency(amount: number): string {
  * has already typed — no automatic trailing-zero padding.
  *
  * Examples:
- *   ("0.5",  0.5)  → "৳০.৫"   (not "৳০.৫০")
- *   ("0.50", 0.5)  → "৳০.৫০"  (user typed the trailing zero)
- *   ("100",  100)  → "৳১০০"
- *   ("0.",   0)    → "৳০."     (caller must append trailing dot separately)
+ *   ("0.5",  0.5)  → "৳0.5"   (not "৳0.50")
+ *   ("0.50", 0.5)  → "৳0.50"  (user typed the trailing zero)
+ *   ("100",  100)  → "৳100"
+ *   ("0.",   0)    → "৳0."     (caller must append trailing dot separately)
  */
 export function formatCurrencyTyping(rawStr: string, amount: number): string {
-  if (isNaN(amount)) return '৳০';
+  if (isNaN(amount)) return '৳0';
   const dotIdx = rawStr.indexOf('.');
   // Exact number of decimal digits the user has typed so far (capped at 2)
   const decDigits = dotIdx === -1 ? 0 : Math.min(rawStr.length - dotIdx - 1, 2);
@@ -79,7 +93,7 @@ export function formatCurrencyTyping(rawStr: string, amount: number): string {
     minimumFractionDigits: decDigits,
     maximumFractionDigits: 2,
   }).format(Math.abs(amount));
-  return `৳${toBengaliDigits(formatted)}`;
+  return `৳${formatted}`;
 }
 
 /**

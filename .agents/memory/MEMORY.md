@@ -36,6 +36,7 @@
 - [Web PDF capture lifecycle](web-pdf-html2canvas-capture.md) — keep html2canvas target nodes attached and preserve source computed styles when paginating iframe markup.
 - [Tailwind colors in html2canvas PDFs](pdf-tailwind-oklch.md) — html2canvas 1.4.1 cannot parse Tailwind v4 `oklch()` colors; normalize computed colors to RGB before capture.
 - [Large transaction amounts](large-transaction-amounts.md) — keep complete formatted values inside party-history cards at narrow phone widths.
+- [English-digit display rule](english-digit-display.md) — show amounts, balances, calculations, and other numeric UI in ASCII digits regardless of app language; normalize Bengali-digit amount input.
 - [Party-role report and transfer scope](party-role-scope.md) — supplier/customer reports and transfers must never cross roles; retain existing business isolation.
 - [Adjustment editing scope](adjustment-edit-scope.md) — edit mode can create, retarget, or unlink adjustments, with atomic pair updates and confirmation before unlinking.
 - [Website source of truth for mobile](mobile-party-list-parity.md) — the user chose a website WebView in Expo and asked to keep legacy native source files for now.

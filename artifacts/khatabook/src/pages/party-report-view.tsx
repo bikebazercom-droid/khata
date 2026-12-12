@@ -40,7 +40,7 @@ import {
 } from 'date-fns';
 import { bn, enUS } from 'date-fns/locale';
 import { toast } from 'sonner';
-import { formatCurrency, cn } from '@/lib/utils';
+import { formatCurrency, cn, toEnglishDigits } from '@/lib/utils';
 import { resolveLedgerBookName } from '@/lib/ledger-book-name';
 import { BengaliCalendarModal } from '@/components/modals/bengali-calendar-modal';
 import { formatBengaliDateInput } from '@/lib/bengali-date';
@@ -311,7 +311,7 @@ export function PartyReportView() {
 
     // Plain amount — no currency symbol (used inside table cells)
     const fmtAmt = (a: number) =>
-      Math.abs(a).toLocaleString(isEnglish ? 'en-BD' : 'bn-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      toEnglishDigits(Math.abs(a).toLocaleString(isEnglish ? 'en-BD' : 'bn-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
     // Balance with Dr/Cr suffix:
     //   positive = party owes you (Dr — party is debited)
     //   negative = you owe party (Cr — party is credited)
@@ -328,7 +328,7 @@ export function PartyReportView() {
       if (row.dayKey !== lastDayKey) {
         const [groupYear, groupMonth, groupDay] = row.dayKey.split('-').map(Number);
         const groupDate = format(new Date(groupYear, groupMonth - 1, groupDay), 'd MMMM yyyy', { locale: isEnglish ? enUS : bn });
-        const groupDateLabel = isEnglish ? groupDate : groupDate.replace(/[0-9]/g, d => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+        const groupDateLabel = toEnglishDigits(groupDate);
         // In chronological order, the opening balance belongs to the first group.
         const openNote = row.dayKey === openingBalanceDayKey
           ? `<td style="border:0;text-align:right;font-weight:400;color:#64748b;font-size:11px;white-space:nowrap;">(${t('openingBalance')}: ${fmtBal(openingBalance)})</td>`
@@ -348,7 +348,7 @@ export function PartyReportView() {
       const adjustment = escapeHtml(row.adjustment ?? '');
       const [pdfYear, pdfMonth, pdfDay] = row.dayKey.split('-').map(Number);
       const localizedDate = format(new Date(pdfYear, pdfMonth - 1, pdfDay), 'd MMM yy', { locale: isEnglish ? enUS : bn });
-      const dateOnly = escapeHtml(isEnglish ? localizedDate : localizedDate.replace(/[0-9]/g, d => '০১২৩৪৫৬৭৮৯'[Number(d)]));
+      const dateOnly = escapeHtml(toEnglishDigits(localizedDate));
       const debitText = row.debit !== null ? fmtAmt(row.debit) : '';
       const creditText = row.credit !== null ? fmtAmt(row.credit) : '';
       const balanceText = fmtBal(row.balanceAfter);

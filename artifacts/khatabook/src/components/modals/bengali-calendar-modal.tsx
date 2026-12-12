@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { BN_DAYS_COLUMNS, BN_DAYS_SHORT, BN_MONTHS, BN_MONTHS_SHORT, toBengaliDigits } from '@/lib/bengali-date';
+import { BN_DAYS_COLUMNS, BN_DAYS_SHORT, BN_MONTHS, BN_MONTHS_SHORT } from '@/lib/bengali-date';
 import { cn } from '@/lib/utils';
 import { useLanguage } from '@/lib/i18n';
 
@@ -73,11 +73,11 @@ export function BengaliCalendarModal({
         onClick={(event) => event.stopPropagation()}
       >
         <div className="bg-[#1565C0] px-5 pb-6 pt-5 text-white">
-          <p className="mb-1 text-[13px] font-medium opacity-70">{lang === 'en' ? tempDate.getFullYear() : toBengaliDigits(tempDate.getFullYear())}</p>
+          <p className="mb-1 text-[13px] font-medium opacity-70">{tempDate.getFullYear()}</p>
           <p className="text-[28px] font-extrabold leading-none">
             {lang === 'en'
               ? new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', month: 'short' }).format(tempDate)
-              : <>{BN_DAYS_SHORT[tempDate.getDay()]}&nbsp;{toBengaliDigits(tempDate.getDate())}&nbsp;{BN_MONTHS_SHORT[tempDate.getMonth()]}</>}
+              : <>{BN_DAYS_SHORT[tempDate.getDay()]}&nbsp;{tempDate.getDate()}&nbsp;{BN_MONTHS_SHORT[tempDate.getMonth()]}</>}
           </p>
         </div>
 
@@ -93,7 +93,7 @@ export function BengaliCalendarModal({
           <p className="text-[15px] font-bold text-slate-800">
             {lang === 'en'
               ? new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(new Date(viewYear, viewMonth, 1))
-              : <>{BN_MONTHS[viewMonth]} {toBengaliDigits(viewYear)}</>}
+              : <>{BN_MONTHS[viewMonth]} {viewYear}</>}
           </p>
           <button
             type="button"
@@ -124,7 +124,7 @@ export function BengaliCalendarModal({
                   type="button"
                   aria-label={lang === 'en'
                     ? `${day} ${new Intl.DateTimeFormat('en-US', { month: 'long' }).format(new Date(viewYear, viewMonth, 1))} ${viewYear}`
-                    : `${toBengaliDigits(day)} ${BN_MONTHS[viewMonth]} ${toBengaliDigits(viewYear)}`}
+                    : `${day} ${BN_MONTHS[viewMonth]} ${viewYear}`}
                   aria-pressed={isSelected(day)}
                   onClick={() => setTempDate(new Date(viewYear, viewMonth, day))}
                   className={cn(
@@ -136,7 +136,7 @@ export function BengaliCalendarModal({
                         : 'text-slate-800 hover:bg-slate-100 active:bg-slate-200',
                   )}
                 >
-                  {lang === 'en' ? day : toBengaliDigits(day)}
+                  {day}
                 </button>
               )}
             </div>

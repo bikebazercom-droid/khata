@@ -24,7 +24,7 @@
  *  └────────────────────────────────────────┘
  */
 
-import { toBengaliDigits } from './utils';
+import { formatEnglishNumber } from './utils';
 
 // ── canvas constants ──────────────────────────────────────────────────────────
 const W     = 800;   // logical width (px)
@@ -78,12 +78,12 @@ export interface ReceiptData {
 // ── private helpers ───────────────────────────────────────────────────────────
 
 function fmt(amount: number): string {
-  // Always show exactly 2 decimal places on receipts; convert digits to Bengali script.
+  // Receipts keep the app's English-digit monetary display in every language.
   const enStr = new Intl.NumberFormat('en-IN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(amount);
-  return `৳ ${toBengaliDigits(enStr)}`;
+  return `৳ ${enStr}`;
 }
 
 function rrPath(
@@ -379,7 +379,7 @@ export async function generateReceiptBlob(data: ReceiptData): Promise<Blob> {
   ctx.font         = '600 13px "Noto Sans Bengali", Inter, sans-serif';
   ctx.textAlign    = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('১০০% নিরাপদ ও সুরক্ষিত Banglakhata', bcx + 22, bcy);
+  ctx.fillText('100% নিরাপদ ও সুরক্ষিত Banglakhata', bcx + 22, bcy);
 
   // ── Convert canvas → PNG Blob ───────────────────────────────────────────
   return new Promise<Blob>((resolve, reject) => {

@@ -122,6 +122,7 @@ export function WebAppScreen() {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [canGoBack, setCanGoBack] = useState(false);
+  const [transactionEntryOpen, setTransactionEntryOpen] = useState(false);
 
   useEffect(() => {
     if (Platform.OS === 'web' || initialNativeSessionCaptured.current) return;
@@ -339,13 +340,18 @@ export function WebAppScreen() {
     if (Platform.OS === 'web') return undefined;
 
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!canGoBack || loadFailed) return false;
+      if (loadFailed) return false;
+      if (transactionEntryOpen) {
+        webViewRef.current?.injectJavaScript('window.history.back(); true;');
+        return true;
+      }
+      if (!canGoBack) return false;
       webViewRef.current?.goBack();
       return true;
     });
 
     return () => subscription.remove();
-  }, [canGoBack, loadFailed]);
+  }, [canGoBack, loadFailed, transactionEntryOpen]);
 
   const handleNavigationRequest = useCallback((request: { url: string }) => {
     if (nativeAuthToken && !hasSameOrigin(request.url, webAppUrl ?? '')) {
@@ -473,11 +479,17 @@ export function WebAppScreen() {
       return;
     }
 
-    let pushMessage: { type?: string } | null = null;
+    let pushMessage: { type?: string; active?: boolean } | null = null;
     try {
-      pushMessage = JSON.parse(event.nativeEvent.data) as { type?: string };
+      pushMessage = JSON.parse(event.nativeEvent.data) as { type?: string; active?: boolean };
     } catch {
       // Existing sound messages are plain strings rather than JSON.
+    }
+    if (pushMessage?.type === 'banglakhata-transaction-entry-overlay') {
+      const sourceUrl = event.nativeEvent.url;
+      if (!webAppUrl || !sourceUrl || !hasSameOrigin(sourceUrl, webAppUrl)) return;
+      setTransactionEntryOpen(pushMessage.active === true);
+      return;
     }
     if (pushMessage?.type === 'banglakhata-native-phone-session') {
       if (!nativeAuth || !webAppUrl) return;

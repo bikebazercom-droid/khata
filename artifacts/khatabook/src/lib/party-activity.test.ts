@@ -33,17 +33,17 @@ describe('formatRelativeEntryTime', () => {
   const ago = (ms: number) => new Date(now - ms).toISOString();
 
   it('formats seconds, minutes, hours, days, months, and years in Bengali', () => {
-    expect(formatRelativeEntryTime(ago(0), now, 'bn')).toBe('১ সেকেন্ড আগে');
-    expect(formatRelativeEntryTime(ago(25_000), now, 'bn')).toBe('২৫ সেকেন্ড আগে');
-    expect(formatRelativeEntryTime(ago(7 * 60_000), now, 'bn')).toBe('৭ মিনিট আগে');
-    expect(formatRelativeEntryTime(ago(11 * 60_000), now, 'bn')).toBe('১১ মিনিট আগে');
-    expect(formatRelativeEntryTime(ago(60 * 60_000), now, 'bn')).toBe('১ ঘণ্টা আগে');
-    expect(formatRelativeEntryTime(ago(10 * 86_400_000), now, 'bn')).toBe('১০ দিন আগে');
-    expect(formatRelativeEntryTime(ago(15 * 86_400_000), now, 'bn')).toBe('১৫ দিন আগে');
-    expect(formatRelativeEntryTime(ago(30 * 86_400_000), now, 'bn')).toBe('১ মাস আগে');
-    expect(formatRelativeEntryTime(ago(65 * 86_400_000), now, 'bn')).toBe('২ মাস আগে');
-    expect(formatRelativeEntryTime(ago(364 * 86_400_000), now, 'bn')).toBe('১১ মাস আগে');
-    expect(formatRelativeEntryTime(ago(400 * 86_400_000), now, 'bn')).toBe('১ বছর আগে');
+    expect(formatRelativeEntryTime(ago(0), now, 'bn')).toBe('1 সেকেন্ড আগে');
+    expect(formatRelativeEntryTime(ago(25_000), now, 'bn')).toBe('25 সেকেন্ড আগে');
+    expect(formatRelativeEntryTime(ago(7 * 60_000), now, 'bn')).toBe('7 মিনিট আগে');
+    expect(formatRelativeEntryTime(ago(11 * 60_000), now, 'bn')).toBe('11 মিনিট আগে');
+    expect(formatRelativeEntryTime(ago(60 * 60_000), now, 'bn')).toBe('1 ঘণ্টা আগে');
+    expect(formatRelativeEntryTime(ago(10 * 86_400_000), now, 'bn')).toBe('10 দিন আগে');
+    expect(formatRelativeEntryTime(ago(15 * 86_400_000), now, 'bn')).toBe('15 দিন আগে');
+    expect(formatRelativeEntryTime(ago(30 * 86_400_000), now, 'bn')).toBe('1 মাস আগে');
+    expect(formatRelativeEntryTime(ago(65 * 86_400_000), now, 'bn')).toBe('2 মাস আগে');
+    expect(formatRelativeEntryTime(ago(364 * 86_400_000), now, 'bn')).toBe('11 মাস আগে');
+    expect(formatRelativeEntryTime(ago(400 * 86_400_000), now, 'bn')).toBe('1 বছর আগে');
   });
 
   it('formats singular and plural units in English', () => {
@@ -64,6 +64,6 @@ describe('formatRelativeEntryTime', () => {
     expect(formatRelativeEntryTime(null, now, 'bn')).toBeNull();
     expect(formatRelativeEntryTime(undefined, now, 'bn')).toBeNull();
     expect(formatRelativeEntryTime('not-a-date', now, 'bn')).toBeNull();
-    expect(formatRelativeEntryTime(new Date(now + 5000).toISOString(), now, 'bn')).toBe('১ সেকেন্ড আগে');
+    expect(formatRelativeEntryTime(new Date(now + 5000).toISOString(), now, 'bn')).toBe('1 সেকেন্ড আগে');
   });
 });

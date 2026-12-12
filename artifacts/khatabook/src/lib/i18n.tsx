@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { formatBengaliNumber } from './utils';
+import { formatEnglishNumber } from './utils';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -136,6 +136,11 @@ const bn = {
   adjustment: 'অ্যাডজাস্টমেন্ট',
   confirmEntry: 'এন্ট্রি নিশ্চিত করুন',
   saveChanges: 'সংরক্ষণ করুন',
+  unsavedEntryTitle: 'এন্ট্রি সংরক্ষণ হয়নি',
+  unsavedEntryDescription: 'এখন বের হলে আপনার করা পরিবর্তন হারিয়ে যাবে।',
+  keepEditing: 'এন্ট্রিতে থাকুন',
+  discardEntry: 'এন্ট্রি বাতিল করুন',
+  saveAndExit: 'সংরক্ষণ করে বের হন',
   amountReceived: 'আপনি পেয়েছেন',
   amountPaid: 'আপনি দিয়েছেন',
   transferLabel: 'ট্রান্সফার',
@@ -338,6 +343,11 @@ const en: Record<keyof typeof bn, string> = {
   ledgerEntry: 'Entry', amountPlaceholder: 'Enter amount',
   detailsPlaceholder: 'Enter details (product, bill no., quantity, etc.)',
   attachBill: 'Attach bill', adjustment: 'Adjustment', confirmEntry: 'Confirm entry',
+  unsavedEntryTitle: 'Entry is not saved',
+  unsavedEntryDescription: 'Leaving now will discard your changes.',
+  keepEditing: 'Keep editing',
+  discardEntry: 'Discard entry',
+  saveAndExit: 'Save and exit',
   saveChanges: 'Save changes', amountReceived: 'You received', amountPaid: 'You gave',
   transferLabel: 'Transfer',
   transferGaveDescription: 'I gave',
@@ -476,9 +486,9 @@ export interface LanguageCtx {
   isEnglish: boolean;
   setLang: (lang: Lang) => void;
   t: (key: TKey) => string;
-  /** Currency formatter uses the active language's digits and grouping. */
+  /** Currency formatter always uses ASCII digits and Bangladesh grouping. */
   formatCurrency: (amount: number) => string;
-  /** Number formatter without a currency prefix. */
+  /** Number formatter without a currency prefix; always uses ASCII digits. */
   formatNumber: (amount: number) => string;
 }
 
@@ -487,8 +497,8 @@ const LanguageContext = createContext<LanguageCtx>({
   isEnglish: false,
   setLang: () => {},
   t: (key) => bn[key],
-  formatCurrency: (amount) => `৳${formatBengaliNumber(amount)}`,
-  formatNumber: (amount) => formatBengaliNumber(amount),
+  formatCurrency: (amount) => `৳${formatEnglishNumber(amount)}`,
+  formatNumber: (amount) => formatEnglishNumber(amount),
 });
 
 export const useLanguage = () => useContext(LanguageContext);
@@ -507,12 +517,8 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     isEnglish: lang === 'en',
     setLang,
     t: (key) => lang === 'en' ? en[key] : bn[key],
-    formatCurrency: (amount) => `৳${lang === 'en'
-      ? new Intl.NumberFormat('en-BD', { maximumFractionDigits: 2 }).format(amount)
-      : formatBengaliNumber(amount)}`,
-    formatNumber: (amount) => lang === 'en'
-      ? new Intl.NumberFormat('en-BD', { maximumFractionDigits: 2 }).format(amount)
-      : formatBengaliNumber(amount),
+    formatCurrency: (amount) => `৳${formatEnglishNumber(amount)}`,
+    formatNumber: (amount) => formatEnglishNumber(amount),
   }), [lang]);
   return (
     <LanguageContext.Provider value={value}>

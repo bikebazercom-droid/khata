@@ -93,7 +93,7 @@ function balanceBadgeFontSize(value: string, availableWidth: number): string {
   return `${Math.min(10, availableWidth / (estimatedWidthInEm * 1.12))}px`;
 }
 
-const bengaliIntegerFormatter = new Intl.NumberFormat('bn-BD', { useGrouping: false });
+const integerFormatter = new Intl.NumberFormat('en-BD', { useGrouping: false });
 
 function relativeLedgerDate(date: Date, lang: 'bn' | 'en'): string {
   const dayDifference = differenceInCalendarDays(new Date(), date);
@@ -104,7 +104,7 @@ function relativeLedgerDate(date: Date, lang: 'bn' | 'en'): string {
       ? `${days} ${days === 1 ? 'day' : 'days'} ago`
       : `in ${days} ${days === 1 ? 'day' : 'days'}`;
   }
-  const dayCount = bengaliIntegerFormatter.format(Math.abs(dayDifference));
+  const dayCount = integerFormatter.format(Math.abs(dayDifference));
   return dayDifference > 0 ? `${dayCount} দিন আগে` : `${dayCount} দিন পরে`;
 }
 

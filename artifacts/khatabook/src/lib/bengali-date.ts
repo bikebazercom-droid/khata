@@ -1,12 +1,3 @@
-const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
-
-export function toBengaliDigits(value: number): string {
-  return String(value)
-    .split('')
-    .map((digit) => BN_DIGITS[Number(digit)] ?? digit)
-    .join('');
-}
-
 export const BN_MONTHS = [
   'জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন',
   'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর',
@@ -24,7 +15,7 @@ export function formatBengaliDateInput(date: Date, lang: 'bn' | 'en' = 'bn'): st
   if (lang === 'en') {
     return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
   }
-  return `${toBengaliDigits(date.getDate())} ${BN_MONTHS_SHORT[date.getMonth()]} ${toBengaliDigits(date.getFullYear())}`;
+  return `${date.getDate()} ${BN_MONTHS_SHORT[date.getMonth()]} ${date.getFullYear()}`;
 }
 
 export function formatLocalizedDateInput(date: Date, lang: 'bn' | 'en'): string {

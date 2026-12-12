@@ -48,6 +48,7 @@ import {
 } from '@/lib/pdf-report-branding';
 import { addPdfLinkAnnotations } from '@/lib/pdf-link-annotations';
 import { buildPortablePdfFilename } from '@/lib/report-filename';
+import { DashboardSummaryCard } from '@/components/dashboard-summary-card';
 
 function partyBalanceFontSize(value: string): string {
   const widthInEm = Array.from(value).reduce((width, character) => {
@@ -75,7 +76,7 @@ export function HomeView() {
     navigate(`/party/${partyId}`);
   }, [navigate, selectedBusinessId, setSelectedBusiness]);
 
-  const { t, lang, formatCurrency } = useLanguage();
+  const { t, lang, formatCurrency, formatNumber } = useLanguage();
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   // ── Advanced filter / sort sheet ────────────────────────────────────────
@@ -732,36 +733,18 @@ export function HomeView() {
         </div>
       </div>
 
-      {/* Overlapping white "3-in-1" summary card */}
+      {/* Two balances stay full-width; the report action gets its own row. */}
       <div className="shrink-0 px-4 -mt-6 z-10">
-        <div className="bg-white rounded-2xl shadow-[0_4px_6px_-1px_rgba(0,0,0,0.1)] border border-slate-100 grid grid-cols-3 divide-x divide-slate-100">
-          <div className="px-1.5 py-3 text-center min-w-0">
-            <p className="text-emerald-700 font-extrabold text-[13px] tracking-tight truncate">
-              {formatCurrency(roleSummary.youWillGive)}
-            </p>
-            <p className="text-[9.5px] font-semibold text-slate-400 mt-1 whitespace-nowrap">{t('youWillGive')}</p>
-          </div>
-          <div className="px-1.5 py-3 text-center min-w-0">
-            <p className="text-red-600 font-extrabold text-[13px] tracking-tight truncate">
-              {formatCurrency(roleSummary.youWillGet)}
-            </p>
-            <p className="text-[9.5px] font-semibold text-slate-400 mt-1 whitespace-nowrap">{t('youWillGet')}</p>
-          </div>
-          {userRole === 'owner' ? (
-            <button
-              type="button"
-              onClick={() => navigate(`/reports?role=${role === PartyRole.CUSTOMER ? 'customer' : 'supplier'}`)}
-              className="px-1.5 py-3 flex flex-col items-center justify-center gap-1 active:scale-[0.95] transition-all min-w-0"
-            >
-              <span className="flex items-center gap-1 text-[#075E9F] font-bold text-[12px] whitespace-nowrap">
-                {t('viewReport')}
-                <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-              </span>
-            </button>
-          ) : (
-            <div className="px-1.5 py-3 flex flex-col items-center justify-center gap-1 min-w-0" />
-          )}
-        </div>
+        <DashboardSummaryCard
+          giveAmount={formatCurrency(roleSummary.youWillGive)}
+          getAmount={formatCurrency(roleSummary.youWillGet)}
+          giveLabel={t('youWillGive')}
+          getLabel={t('youWillGet')}
+          reportLabel={t('viewReport')}
+          onViewReport={userRole === 'owner'
+            ? () => navigate(`/reports?role=${role === PartyRole.CUSTOMER ? 'customer' : 'supplier'}`)
+            : undefined}
+        />
       </div>
 
       {userRole === 'owner' && rejectedDraftCount > 0 && (
@@ -776,7 +759,7 @@ export function HomeView() {
             <span className="block truncate text-[11px] text-amber-800">সার্ভারের কারণ দেখুন</span>
           </span>
           <span className="rounded-full bg-amber-200 px-2 py-0.5 text-xs font-bold text-amber-950">
-            {rejectedDraftCount.toLocaleString('bn-BD')}
+            {formatNumber(rejectedDraftCount)}
           </span>
           <ChevronRight className="h-4 w-4 shrink-0 text-amber-800" />
         </button>

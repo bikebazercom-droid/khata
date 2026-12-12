@@ -166,6 +166,8 @@ describe('browser ledger entry submission', () => {
     mocks.queueEntry.mockReset();
     mocks.playTransactionSuccessSound.mockReset();
     vi.restoreAllMocks();
+    window.history.replaceState(null, '', '/');
+    vi.spyOn(window.history, 'back').mockImplementation(() => {});
     mocks.createLedgerEntry.mockResolvedValue({ id: 'entry-1' });
   });
 
@@ -271,35 +273,76 @@ describe('browser ledger entry submission', () => {
     expect(amount).not.toHaveClass('text-right');
 
     fireEvent.change(amount, { target: { value: '১২৩৪' } });
-    expect(amount.value).toBe('১২৩৪');
+    expect(amount.value).toBe('1234');
 
     amount.setSelectionRange(2, 2);
     fireEvent.select(amount);
     pressCalculatorKey('9');
-    expect(amount.value).toBe('১২৯৩৪');
+    expect(amount.value).toBe('12934');
     expect(amount.selectionStart).toBe(3);
 
     pressCalculatorKey('DEL');
-    expect(amount.value).toBe('১২৩৪');
+    expect(amount.value).toBe('1234');
 
     amount.setSelectionRange(1, 3);
     fireEvent.select(amount);
     pressCalculatorKey('7');
-    expect(amount.value).toBe('১৭৪');
+    expect(amount.value).toBe('174');
 
     pressCalculatorKey('DEL');
-    expect(amount.value).toBe('১৪');
+    expect(amount.value).toBe('14');
   });
 
   it('appends a keypad digit to the end of a prefilled amount when editing', () => {
     renderEditEntry(makeLedgerEntry({ amount: 88 }));
     const amount = screen.getByRole('textbox', { name: 'পরিমাণ লিখুন' }) as HTMLInputElement;
 
-    expect(amount.value).toBe('৮৮');
+    expect(amount.value).toBe('88');
     pressCalculatorKey('5');
 
-    expect(amount.value).toBe('৮৮৫');
+    expect(amount.value).toBe('885');
     expect(amount.selectionStart).toBe(3);
+  });
+
+  it('asks before discarding a new entry from the back button', () => {
+    const { onClose } = renderEntry();
+    fireEvent.change(screen.getByTestId('input-transaction-amount'), {
+      target: { value: '250' },
+    });
+
+    fireEvent.click(screen.getByTestId('button-entry-back'));
+    expect(screen.getByText('এখন বের হলে আপনার করা পরিবর্তন হারিয়ে যাবে।')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('button-keep-entry-editing'));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('button-entry-back'));
+    fireEvent.click(screen.getByTestId('button-discard-entry'));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(window.history.back).toHaveBeenCalledOnce();
+  });
+
+  it('closes on a clean browser or swipe-back event', () => {
+    const { onClose } = renderEntry();
+    window.history.replaceState({}, '', window.location.href);
+
+    fireEvent(window, new PopStateEvent('popstate', { state: {} }));
+
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('restores the back marker and confirms before a swipe discards a new entry', () => {
+    const { onClose } = renderEntry();
+    fireEvent.change(screen.getByTestId('input-transaction-amount'), {
+      target: { value: '250' },
+    });
+    window.history.replaceState({}, '', window.location.href);
+
+    fireEvent(window, new PopStateEvent('popstate', { state: {} }));
+
+    expect(screen.getByTestId('button-discard-entry')).toBeInTheDocument();
+    expect(window.history.state).toHaveProperty('__banglakhata_transaction_entry_overlay__');
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('matches the reference keypad shape, elevation, colors, and column alignment', () => {
@@ -383,17 +426,17 @@ describe('browser ledger entry submission', () => {
     const amount = screen.getByRole('textbox', { name: 'পরিমাণ লিখুন' }) as HTMLInputElement;
 
     for (const digit of '0123456789') pressCalculatorKey(digit);
-    expect(amount.value).toBe('০১২৩৪৫৬৭৮৯');
+    expect(amount.value).toBe('0123456789');
     pressCalculatorKey('C');
     expect(amount.value).toBe('');
 
     for (const key of ['1', '0', '+', '5', '.', '5', '-', '2', '*', '3', '/', '2']) {
       pressCalculatorKey(key);
     }
-    expect(amount.value).toBe('১০+৫.৫−২×৩÷২');
+    expect(amount.value).toBe('10+5.5−2×3÷2');
 
     pressCalculatorKey('=');
-    expect(amount.value).toBe('২০.২৫');
+    expect(amount.value).toBe('20.25');
   });
 
   it('shows the full adjustment control and retargets an existing adjustment', async () => {
@@ -427,12 +470,12 @@ describe('browser ledger entry submission', () => {
     expect(screen.getByTestId('button-adjustment-party-other-target')).toBeInTheDocument();
     expect(screen.getByTestId('calculator-key-M+')).toBeInTheDocument();
     expect(screen.getByTestId('calculator-key-M-')).toBeInTheDocument();
-    expect(screen.getByTestId('calculator-live-display')).toHaveTextContent('১০০ = ১০০');
+    expect(screen.getByTestId('calculator-live-display')).toHaveTextContent('100 = 100');
 
     fireEvent.change(screen.getByTestId('input-transaction-amount'), {
       target: { value: '200+50' },
     });
-    expect(screen.getByTestId('calculator-live-display')).toHaveTextContent('২০০+৫০ = ২৫০');
+    expect(screen.getByTestId('calculator-live-display')).toHaveTextContent('200+50 = 250');
     fireEvent.click(screen.getByTestId('button-adjustment-party-other-target'));
 
     fireEvent.click(screen.getByRole('button', { name: 'সংরক্ষণ করুন' }));
@@ -464,7 +507,7 @@ describe('browser ledger entry submission', () => {
     expect(screen.getByTestId('button-toggle-adjustment')).toBeInTheDocument();
     expect(screen.queryByTestId('input-adjustment-party-search')).not.toBeInTheDocument();
     expect(screen.getByTestId('calculator-key-M+')).toBeInTheDocument();
-    expect(screen.getByTestId('calculator-live-display')).toHaveTextContent('১০০ = ১০০');
+    expect(screen.getByTestId('calculator-live-display')).toHaveTextContent('100 = 100');
     fireEvent.click(screen.getByTestId('button-toggle-adjustment'));
     fireEvent.click(screen.getByTestId('button-adjustment-party-target-party'));
     fireEvent.click(screen.getByRole('button', { name: 'সংরক্ষণ করুন' }));

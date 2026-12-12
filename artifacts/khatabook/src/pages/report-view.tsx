@@ -21,7 +21,7 @@ import { ChevronLeft, Calendar as CalendarIcon, Search, ChevronDown, FileDown, F
 import { format } from 'date-fns';
 import { bn, enUS } from 'date-fns/locale';
 import { toast } from 'sonner';
-import { formatCurrency, cn, toBengaliDigits, escapeHtml } from '@/lib/utils';
+import { formatCurrency, cn, toEnglishDigits, escapeHtml } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { BengaliCalendarModal } from '@/components/modals/bengali-calendar-modal';
 import { formatBengaliDateInput } from '@/lib/bengali-date';
@@ -81,14 +81,14 @@ const reportTimeFormatter = new Intl.DateTimeFormat('bn-BD', {
 
 function formatReportDate(date: Date, lang: 'bn' | 'en'): string {
   const value = format(date, 'd MMM yy', { locale: lang === 'en' ? enUS : bn });
-  return lang === 'en' ? value : toBengaliDigits(value);
+  return toEnglishDigits(value);
 }
 
 function formatReportTime(value: string | Date, lang: 'bn' | 'en'): string {
   const date = value instanceof Date ? value : new Date(value);
   return lang === 'en'
     ? new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }).format(date)
-    : toBengaliDigits(reportTimeFormatter.format(date));
+    : toEnglishDigits(reportTimeFormatter.format(date));
 }
 
 function formatReportTimestamp(value: string | Date, lang: 'bn' | 'en'): string {
@@ -102,7 +102,7 @@ function formatReportEntryDate(
   lang: 'bn' | 'en',
 ): string {
   const value = formatLedgerEntryDate(dueDate, createdAt, lang);
-  return lang === 'en' ? value : toBengaliDigits(value);
+  return toEnglishDigits(value);
 }
 
 export function ReportView() {
@@ -375,7 +375,7 @@ export function ReportView() {
     try {
       const csv = buildGlobalLedgerReportCsv(entries, lang);
       const tag = isSupplier ? 'সরবরাহকারী' : 'গ্রাহক';
-      const fileDate = toBengaliDigits(new Date().toISOString().slice(0, 10));
+      const fileDate = new Date().toISOString().slice(0, 10);
       const filename = `বাংলাখাতা_${tag}_হিসাব_${fileDate}.csv`;
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
       const nativeShare = await shareGeneratedFileWithNative(blob, {
