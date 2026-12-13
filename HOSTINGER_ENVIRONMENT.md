@@ -138,7 +138,10 @@ After importing data into Hostinger MySQL:
 
 Realtime sync across SSE clients delivers immediately in-process and uses the
 short-lived `realtime_events` MySQL table for cross-instance fan-out (no
-PostgreSQL `LISTEN`/`NOTIFY` dependency).
+PostgreSQL `LISTEN`/`NOTIFY` dependency). Healthy API instances poll for remote
+events every 250 ms and back off during database failures. Cross-instance
+updates require `/api/readyz` to return `{"status":"ready"}` and the
+`realtime_events` table to exist.
 
 ## SMS OTP configuration
 

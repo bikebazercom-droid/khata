@@ -3,7 +3,7 @@
  *
  * Clients connect with authenticated fetch streaming and X-Business-Id.
  * The server keeps the response open, fanning out business-scoped events
- * from the PostgreSQL event bus. A heartbeat comment is sent every 25 s to
+ * from the MySQL event bus. A heartbeat comment is sent every 25 s to
  * keep proxies/load-balancers from closing idle connections.
  *
  * The client reconnects automatically on drop and will

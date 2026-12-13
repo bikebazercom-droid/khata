@@ -1,25 +1,41 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-const mockDb = vi.hoisted(() => ({
-  select: vi.fn(() => ({
-    from: () => ({
-      orderBy: () => ({
-        limit: async () => [],
-      }),
-      where: () => ({
-        orderBy: () => ({
-          limit: async () => [],
+const { mockDb, mockState } = vi.hoisted(() => {
+  const state = {
+    latestRows: [] as Array<{ id: number }>,
+    remoteRows: [] as Array<{
+      id: number;
+      businessId: string;
+      publisherId: string;
+      eventType: string;
+      payload: Record<string, unknown>;
+      createdAt: Date;
+    }>,
+  };
+  return {
+    mockState: state,
+    mockDb: {
+      select: vi.fn(() => ({
+        from: () => ({
+          orderBy: () => ({
+            limit: async () => state.latestRows,
+          }),
+          where: () => ({
+            orderBy: () => ({
+              limit: async () => state.remoteRows,
+            }),
+          }),
         }),
-      }),
-    }),
-  })),
-  insert: vi.fn(() => ({
-    values: vi.fn(() => Promise.resolve()),
-  })),
-  delete: vi.fn(() => ({
-    where: vi.fn(() => Promise.resolve()),
-  })),
-}));
+      })),
+      insert: vi.fn(() => ({
+        values: vi.fn(() => Promise.resolve()),
+      })),
+      delete: vi.fn(() => ({
+        where: vi.fn(() => Promise.resolve()),
+      })),
+    },
+  };
+});
 
 vi.mock("@workspace/db", () => ({
   db: mockDb,
@@ -34,7 +50,37 @@ vi.mock("@workspace/db", () => ({
 import { broadcast, subscribe } from "./eventBus";
 import { isDuplicateKeyError } from "./mysqlHelpers";
 
+afterEach(() => {
+  mockState.latestRows = [];
+  mockState.remoteRows = [];
+  vi.useRealTimers();
+});
+
 describe("MySQL eventBus and helpers", () => {
+  it("delivers events from another API instance on the fast poll interval", async () => {
+    vi.useFakeTimers();
+    mockState.latestRows = [{ id: 20 }];
+    mockState.remoteRows = [{
+      id: 21,
+      businessId: "biz-remote",
+      publisherId: "another-api-instance",
+      eventType: "ledger.created",
+      payload: { partyId: "party-remote" },
+      createdAt: new Date(),
+    }];
+    const received: unknown[] = [];
+    const unsubscribe = subscribe("biz-remote", (event) => received.push(event));
+
+    try {
+      await vi.advanceTimersByTimeAsync(250);
+      expect(received).toEqual([
+        { type: "ledger.created", payload: { partyId: "party-remote" } },
+      ]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("delivers in-process events immediately to subscribers of the same business only", () => {
     const bizAEvents: unknown[] = [];
     const bizBEvents: unknown[] = [];
