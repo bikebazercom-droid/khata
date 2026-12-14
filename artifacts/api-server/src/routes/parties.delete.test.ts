@@ -198,6 +198,11 @@ describe("DELETE /parties/:partyId/entries/:entryId — normal entry", () => {
     // Balance must be reversed: removing a YOU_GAVE of 200 from +200 → 0.
     const updatedA = await fetchParty(partyA.id);
     expect(toSigned(updatedA!)).toBeCloseTo(0, 2);
+    expect(updatedA!.lastTransactionAt?.getTime()).toBeGreaterThanOrEqual(Date.now() - 5_000);
+
+    // A deletion is recent ledger activity too, so this party returns to the top.
+    const listedParties = await request(app).get("/parties").expect(200);
+    expect(listedParties.body[0].id).toBe(partyA.id);
 
     // Bystander balance must be untouched.
     const updatedBystander = await fetchParty(bystander.id);
@@ -349,10 +354,12 @@ describe("DELETE /parties/:partyId/entries/:entryId — transfer happy path", ()
     // Party A balance: was +300, YOU_GAVE 300 reversed → 0.
     const updatedA = await fetchParty(partyA.id);
     expect(toSigned(updatedA!)).toBeCloseTo(0, 2);
+    expect(updatedA!.lastTransactionAt?.getTime()).toBeGreaterThanOrEqual(Date.now() - 5_000);
 
     // Party B balance: was -300, YOU_GOT 300 reversed → 0.
     const updatedB = await fetchParty(partyB.id);
     expect(toSigned(updatedB!)).toBeCloseTo(0, 2);
+    expect(updatedB!.lastTransactionAt?.getTime()).toBeGreaterThanOrEqual(Date.now() - 5_000);
   });
 });
 
