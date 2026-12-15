@@ -78,6 +78,12 @@ export function HomeView() {
   const homeListScrollScope = `home-list:${activeBusinessId ?? '__default_business__'}`;
   const partyListRef = useRef<HTMLDivElement>(null);
   const homeListUserInteractedRef = useRef(false);
+  const homeListResizeObserverRef = useRef<ResizeObserver | null>(null);
+  const stopHomeListAutoRestore = useCallback(() => {
+    homeListUserInteractedRef.current = true;
+    homeListResizeObserverRef.current?.disconnect();
+    homeListResizeObserverRef.current = null;
+  }, []);
   const activeBusiness = businesses.find((b) => b.id === activeBusinessId);
   const [role, setRole] = useState<PartyRole>(PartyRole.CUSTOMER);
   const [search, setSearch] = useState('');
@@ -318,26 +324,54 @@ export function HomeView() {
 
     const savedPosition = getRouteScrollPosition(homeListScrollScope);
     let cancelled = false;
+    let restoreFrame = 0;
+    let correctionFrame = 0;
+    let resizeObserver: ResizeObserver | null = null;
+
+    const keepSavedPartyInPlace = () => {
+      if (
+        cancelled ||
+        homeListUserInteractedRef.current ||
+        !savedPosition.anchorId ||
+        !Number.isFinite(savedPosition.anchorOffset)
+      ) return;
+      const anchor = Array.from(list.querySelectorAll<HTMLElement>('[data-party-id]'))
+        .find((row) => row.dataset.partyId === savedPosition.anchorId);
+      if (!anchor) return;
+      const actualOffset = anchor.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      const correctedScrollTop = getRestoredScrollTop(
+        savedPosition,
+        actualOffset,
+        list.scrollTop,
+      );
+      if (Math.abs(correctedScrollTop - list.scrollTop) > 1) {
+        list.scrollTop = correctedScrollTop;
+      }
+    };
+
     const frame = window.requestAnimationFrame(() => {
       if (cancelled || homeListUserInteractedRef.current) return;
       list.scrollTop = savedPosition.scrollTop;
-      window.requestAnimationFrame(() => {
+      correctionFrame = window.requestAnimationFrame(() => {
         if (cancelled || homeListUserInteractedRef.current) return;
-        const anchor = savedPosition.anchorId
-          ? Array.from(list.querySelectorAll<HTMLElement>('[data-party-id]'))
-              .find((row) => row.dataset.partyId === savedPosition.anchorId)
-          : undefined;
-        if (!anchor || !Number.isFinite(savedPosition.anchorOffset)) return;
-        const actualOffset = anchor.getBoundingClientRect().top - list.getBoundingClientRect().top;
-        list.scrollTop = getRestoredScrollTop(
-          { ...savedPosition, scrollTop: list.scrollTop },
-          actualOffset,
-        );
+        keepSavedPartyInPlace();
+        if (!savedPosition.anchorId || typeof ResizeObserver === 'undefined') return;
+        resizeObserver = new ResizeObserver(keepSavedPartyInPlace);
+        list.querySelectorAll<HTMLElement>('[data-party-id]').forEach((row) => {
+          resizeObserver?.observe(row);
+        });
+        homeListResizeObserverRef.current = resizeObserver;
       });
     });
+    restoreFrame = frame;
     return () => {
       cancelled = true;
-      window.cancelAnimationFrame(frame);
+      window.cancelAnimationFrame(restoreFrame);
+      window.cancelAnimationFrame(correctionFrame);
+      resizeObserver?.disconnect();
+      if (homeListResizeObserverRef.current === resizeObserver) {
+        homeListResizeObserverRef.current = null;
+      }
     };
   }, [homeListScrollScope, isFetchingParties, summaryParties]);
 
@@ -889,12 +923,12 @@ export function HomeView() {
       <div
         ref={partyListRef}
         onScroll={(event) => saveRouteScrollTop(homeListScrollScope, event.currentTarget.scrollTop)}
-        onPointerDown={() => { homeListUserInteractedRef.current = true; }}
-        onWheel={() => { homeListUserInteractedRef.current = true; }}
-        onTouchStart={() => { homeListUserInteractedRef.current = true; }}
+        onPointerDown={stopHomeListAutoRestore}
+        onWheel={stopHomeListAutoRestore}
+        onTouchStart={stopHomeListAutoRestore}
         onKeyDown={(event) => {
           if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(event.key)) {
-            homeListUserInteractedRef.current = true;
+            stopHomeListAutoRestore();
           }
         }}
         className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain [overflow-anchor:none] [-webkit-overflow-scrolling:touch] bg-white pb-24"

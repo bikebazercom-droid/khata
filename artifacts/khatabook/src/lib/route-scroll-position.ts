@@ -18,13 +18,14 @@ export function getRouteScrollTop(scope: string): number {
 export function getRestoredScrollTop(
   position: RouteScrollPosition,
   currentAnchorOffset?: number,
+  currentScrollTop = position.scrollTop,
 ): number {
   if (
     position.anchorId &&
     Number.isFinite(position.anchorOffset) &&
     Number.isFinite(currentAnchorOffset)
   ) {
-    return Math.max(0, position.scrollTop + currentAnchorOffset! - position.anchorOffset!);
+    return Math.max(0, currentScrollTop + currentAnchorOffset! - position.anchorOffset!);
   }
   return position.scrollTop;
 }

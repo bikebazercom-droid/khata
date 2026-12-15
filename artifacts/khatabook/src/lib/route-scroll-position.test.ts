@@ -54,6 +54,7 @@ describe('route scroll positions', () => {
 
     expect(getRestoredScrollTop(position, -18)).toBe(612);
     expect(getRestoredScrollTop(position, -30)).toBe(600);
+    expect(getRestoredScrollTop(position, -30, 700)).toBe(688);
     expect(getRestoredScrollTop({ scrollTop: 80 }, undefined)).toBe(80);
   });
 });
