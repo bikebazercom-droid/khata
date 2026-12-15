@@ -53,7 +53,12 @@ import { mergeLedgerEntries, projectPartyBalance, queuedEntriesForParty } from '
 import { shareGeneratedFileWithNative } from '@/lib/native-file-export';
 import { addPdfLinkAnnotations } from '@/lib/pdf-link-annotations';
 import { splitAdjustmentDescription } from '@/lib/adjustment-display';
-import { getRouteScrollTop, saveRouteScrollTop } from '@/lib/route-scroll-position';
+import {
+  getRestoredScrollTop,
+  getRouteScrollPosition,
+  saveRouteScrollPosition,
+  saveRouteScrollTop,
+} from '@/lib/route-scroll-position';
 
 /**
  * The entry's real transaction date. Users can backdate/forward-date an
@@ -143,15 +148,26 @@ export function PartyView() {
   const { selectedBusinessId, businesses } = useBusinessContext();
   const ledgerScrollScope = `party-ledger:${id ?? ''}:${selectedBusinessId ?? businessId ?? '__default_business__'}`;
   const ledgerScrollRef = useRef<HTMLDivElement>(null);
+  const restoredLedgerScopeRef = useRef<string | null>(null);
   const [pendingEntries, setPendingEntries] = useState<QueuedEntry[]>([]);
+  const [pendingEntriesLoaded, setPendingEntriesLoaded] = useState(false);
   useEffect(() => {
     setPendingEntries([]);
-    if (!userId || !id) return;
+    setPendingEntriesLoaded(false);
+    if (!userId || !id) {
+      setPendingEntriesLoaded(true);
+      return;
+    }
     let active = true;
     const refresh = () => {
       void listEntries(userId, selectedBusinessId).then((items) => {
-        if (active) setPendingEntries(queuedEntriesForParty(items, id));
-      }).catch(() => {});
+        if (active) {
+          setPendingEntries(queuedEntriesForParty(items, id));
+          setPendingEntriesLoaded(true);
+        }
+      }).catch(() => {
+        if (active) setPendingEntriesLoaded(true);
+      });
     };
     refresh();
     window.addEventListener(ENTRY_OUTBOX_CHANGED, refresh);
@@ -189,9 +205,56 @@ export function PartyView() {
     [serverEntries, pendingEntries, id],
   );
   useLayoutEffect(() => {
+    if (
+      partyLoading ||
+      entriesLoading ||
+      !pendingEntriesLoaded ||
+      restoredLedgerScopeRef.current === ledgerScrollScope
+    ) return;
     const ledger = ledgerScrollRef.current;
-    if (ledger) ledger.scrollTop = getRouteScrollTop(ledgerScrollScope);
-  }, [entries.length, entriesLoading, ledgerScrollScope, partyLoading]);
+    if (!ledger) return;
+
+    const savedPosition = getRouteScrollPosition(ledgerScrollScope);
+    let cancelled = false;
+    const frame = window.requestAnimationFrame(() => {
+      if (cancelled) return;
+      const anchor = savedPosition.anchorId
+        ? Array.from(ledger.querySelectorAll<HTMLElement>('[data-entry-card]'))
+            .find((card) => card.dataset.entryCard === savedPosition.anchorId)
+        : undefined;
+      if (anchor && Number.isFinite(savedPosition.anchorOffset)) {
+        const actualOffset = anchor.getBoundingClientRect().top - ledger.getBoundingClientRect().top;
+        ledger.scrollTop = getRestoredScrollTop(savedPosition, actualOffset);
+      } else {
+        ledger.scrollTop = getRestoredScrollTop(savedPosition);
+      }
+      restoredLedgerScopeRef.current = ledgerScrollScope;
+    });
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame);
+    };
+  }, [entriesLoading, ledgerScrollScope, partyLoading, pendingEntriesLoaded]);
+
+  const rememberLedgerPosition = () => {
+    const ledger = ledgerScrollRef.current;
+    if (!ledger) return;
+    const bounds = ledger.getBoundingClientRect();
+    const anchor = Array.from(ledger.querySelectorAll<HTMLElement>('[data-entry-card]'))
+      .find((card) => {
+        const rect = card.getBoundingClientRect();
+        return rect.bottom > bounds.top && rect.top < bounds.bottom;
+      });
+    const anchorOffset = anchor
+      ? anchor.getBoundingClientRect().top - bounds.top
+      : undefined;
+    saveRouteScrollPosition(ledgerScrollScope, {
+      scrollTop: ledger.scrollTop,
+      ...(anchor?.dataset.entryCard ? { anchorId: anchor.dataset.entryCard } : {}),
+      ...(anchorOffset !== undefined ? { anchorOffset } : {}),
+    });
+  };
   const queuedEntryIds = useMemo(
     () => new Set(pendingEntries.flatMap((entry) => entry.status === 'pending' ? [
       entry.id,
@@ -463,7 +526,10 @@ export function PartyView() {
           <button
             type="button"
             onClick={() => {
-              if (userRole === 'owner') navigate(`/party/${id}/profile`);
+              if (userRole === 'owner') {
+                rememberLedgerPosition();
+                navigate(`/party/${id}/profile`);
+              }
             }}
             className={cn("flex items-center gap-3 flex-1 min-w-0 transition-all", userRole === 'owner' ? "active:opacity-75 cursor-pointer" : "cursor-default")}
           >
@@ -506,7 +572,10 @@ export function PartyView() {
         <div className="bg-white mt-3 shrink-0 border-b border-slate-200 grid grid-cols-3 divide-x divide-slate-100">
           <button
             type="button"
-            onClick={() => navigate(`/party/${id}/report`)}
+            onClick={() => {
+              rememberLedgerPosition();
+              navigate(`/party/${id}/report`);
+            }}
             className="flex flex-col items-center gap-1 py-3 hover:bg-slate-50 active:bg-slate-100 transition-colors"
           >
             <FileDown className="w-5 h-5 text-slate-500" />
@@ -594,14 +663,20 @@ export function PartyView() {
                     return (
                       <div
                         key={entry.id}
-                        data-entry-card
+                        data-entry-card={entry.id}
                         role={userRole === 'owner' ? "button" : undefined}
                         tabIndex={userRole === 'owner' ? 0 : undefined}
                         onClick={() => {
-                          if (userRole === 'owner') navigate(`/party/${id}/entry/${entry.id}`);
+                          if (userRole === 'owner') {
+                            rememberLedgerPosition();
+                            navigate(`/party/${id}/entry/${entry.id}`);
+                          }
                         }}
                         onKeyDown={(e) => {
-                          if (userRole === 'owner' && e.key === 'Enter') navigate(`/party/${id}/entry/${entry.id}`);
+                          if (userRole === 'owner' && e.key === 'Enter') {
+                            rememberLedgerPosition();
+                            navigate(`/party/${id}/entry/${entry.id}`);
+                          }
                         }}
                         className={cn(
                           "grid grid-cols-[minmax(0,1fr)_5rem_5rem] min-[380px]:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem] min-[480px]:grid-cols-[minmax(0,1fr)_6rem_6rem] items-stretch gap-0 overflow-hidden rounded-xl border border-[#EBEBEB] bg-white shadow-[0_1px_3px_rgba(15,23,42,0.07)] transition-colors",
