@@ -49,7 +49,14 @@ import {
 import { addPdfLinkAnnotations } from '@/lib/pdf-link-annotations';
 import { buildPortablePdfFilename } from '@/lib/report-filename';
 import { DashboardSummaryCard } from '@/components/dashboard-summary-card';
-import { getRouteScrollTop, saveRouteScrollTop } from '@/lib/route-scroll-position';
+import {
+  getRestoredScrollTop,
+  getRouteScrollPosition,
+  saveRouteScrollPosition,
+  saveRouteScrollTop,
+} from '@/lib/route-scroll-position';
+
+const EMPTY_PARTIES: Party[] = [];
 
 function partyBalanceFontSize(value: string): string {
   const widthInEm = Array.from(value).reduce((width, character) => {
@@ -70,14 +77,31 @@ export function HomeView() {
   const activeBusinessId = selectedBusinessId ?? businessId;
   const homeListScrollScope = `home-list:${activeBusinessId ?? '__default_business__'}`;
   const partyListRef = useRef<HTMLDivElement>(null);
+  const homeListUserInteractedRef = useRef(false);
   const activeBusiness = businesses.find((b) => b.id === activeBusinessId);
   const [role, setRole] = useState<PartyRole>(PartyRole.CUSTOMER);
   const [search, setSearch] = useState('');
   const [location, navigate] = useLocation();
+  const openPartyFromHome = useCallback((partyId: string) => {
+    const list = partyListRef.current;
+    if (list) {
+      const row = Array.from(list.querySelectorAll<HTMLElement>('[data-party-id]'))
+        .find((candidate) => candidate.dataset.partyId === partyId);
+      const anchorOffset = row
+        ? row.getBoundingClientRect().top - list.getBoundingClientRect().top
+        : undefined;
+      saveRouteScrollPosition(homeListScrollScope, {
+        scrollTop: list.scrollTop,
+        ...(row ? { anchorId: partyId } : {}),
+        ...(anchorOffset !== undefined ? { anchorOffset } : {}),
+      });
+    }
+    navigate(`/party/${partyId}`);
+  }, [homeListScrollScope, navigate]);
   const openNotifiedParty = useCallback((notificationBusinessId: string, partyId: string) => {
     if (selectedBusinessId !== notificationBusinessId) setSelectedBusiness(notificationBusinessId);
-    navigate(`/party/${partyId}`);
-  }, [navigate, selectedBusinessId, setSelectedBusiness]);
+    openPartyFromHome(partyId);
+  }, [openPartyFromHome, selectedBusinessId, setSelectedBusiness]);
 
   const { t, lang, formatCurrency, formatNumber } = useLanguage();
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -148,7 +172,7 @@ export function HomeView() {
   const summaryParams = { role };
   // Party-list freshness is handled by React Query/offline persistence, not
   // the WebView HTTP cache; always let invalidation reach the API.
-  const { data: summaryParties = [] } = useListParties(summaryParams, {
+  const { data: summaryParties = EMPTY_PARTIES, isFetching: isFetchingParties } = useListParties(summaryParams, {
     request: { cache: 'no-store' },
     query: {
       queryKey: businessScopedQueryKey(getListPartiesQueryKey(summaryParams), selectedBusinessId),
@@ -288,9 +312,34 @@ export function HomeView() {
   const rawParties = locallyFilteredParties;
 
   useLayoutEffect(() => {
+    if (isFetchingParties || homeListUserInteractedRef.current) return;
     const list = partyListRef.current;
-    if (list) list.scrollTop = getRouteScrollTop(homeListScrollScope);
-  }, [homeListScrollScope, summaryParties.length]);
+    if (!list) return;
+
+    const savedPosition = getRouteScrollPosition(homeListScrollScope);
+    let cancelled = false;
+    const frame = window.requestAnimationFrame(() => {
+      if (cancelled || homeListUserInteractedRef.current) return;
+      list.scrollTop = savedPosition.scrollTop;
+      window.requestAnimationFrame(() => {
+        if (cancelled || homeListUserInteractedRef.current) return;
+        const anchor = savedPosition.anchorId
+          ? Array.from(list.querySelectorAll<HTMLElement>('[data-party-id]'))
+              .find((row) => row.dataset.partyId === savedPosition.anchorId)
+          : undefined;
+        if (!anchor || !Number.isFinite(savedPosition.anchorOffset)) return;
+        const actualOffset = anchor.getBoundingClientRect().top - list.getBoundingClientRect().top;
+        list.scrollTop = getRestoredScrollTop(
+          { ...savedPosition, scrollTop: list.scrollTop },
+          actualOffset,
+        );
+      });
+    });
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frame);
+    };
+  }, [homeListScrollScope, isFetchingParties, summaryParties]);
 
   useEffect(() => {
     if (userRole !== 'owner' || !userId || !selectedBusinessId) return;
@@ -840,7 +889,15 @@ export function HomeView() {
       <div
         ref={partyListRef}
         onScroll={(event) => saveRouteScrollTop(homeListScrollScope, event.currentTarget.scrollTop)}
-        className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch] bg-white pb-24"
+        onPointerDown={() => { homeListUserInteractedRef.current = true; }}
+        onWheel={() => { homeListUserInteractedRef.current = true; }}
+        onTouchStart={() => { homeListUserInteractedRef.current = true; }}
+        onKeyDown={(event) => {
+          if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(event.key)) {
+            homeListUserInteractedRef.current = true;
+          }
+        }}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain [overflow-anchor:none] [-webkit-overflow-scrolling:touch] bg-white pb-24"
       >
         {parties.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-64 text-slate-400 px-8 text-center">
@@ -856,10 +913,11 @@ export function HomeView() {
             {parties.map((party) => (
               <div
                 key={party.id}
+                data-party-id={party.id}
                 role="button"
                 tabIndex={0}
-                onClick={() => navigate(`/party/${party.id}`)}
-                onKeyDown={(e) => e.key === 'Enter' && navigate(`/party/${party.id}`)}
+                onClick={() => openPartyFromHome(party.id)}
+                onKeyDown={(e) => e.key === 'Enter' && openPartyFromHome(party.id)}
                 className={cn(
                   'flex items-center justify-between gap-3 p-4 active:bg-slate-50 w-full text-left relative cursor-pointer',
                   location === `/party/${party.id}` && 'bg-blue-50/40',
@@ -880,7 +938,7 @@ export function HomeView() {
                     <LongPressPartyName
                       name={party.name}
                       canRename={userRole === 'owner'}
-                      onClick={() => navigate(`/party/${party.id}`)}
+                      onClick={() => openPartyFromHome(party.id)}
                       onLongPress={() => openPartyRename(party)}
                     />
                   </div>
