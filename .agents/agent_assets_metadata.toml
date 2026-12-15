@@ -145,14 +145,14 @@ content_type = "audio/mpeg"
 id = "dfJZvmncDSxVIpez4efpd"
 uri = "file://artifacts/khatabook-mobile/assets/images/icon.png"
 type = "image"
-title = "Banglakhata — matching Play Store icon"
-description = "Actual Google Play listing artwork, configured for the app launcher. An app update is required to change installed icons."
+title = "বাংলা খাতা app icon"
+description = "বর্তমান launcher icon — 1024 × 1024 PNG।"
 logical_id = "616a9b06-ca63-41fa-91ed-c6ffbc77d9f8"
 content_hash = "sha256:8cd2dc966141e03e20654a4a6f408f8bab89b5c9b2f2c62228f6d6fa6c0774ac"
 size = 727579
-mtime_ms = 1795861862403
-storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:439482f1-6578-43b8-9b74-2a0f15d228cf/616a9b06-ca63-41fa-91ed-c6ffbc77d9f8/ccd0ee8c-7041-4cf1-a5f8-3189f7bc1271"
-storage_version_token = "1795861962258238"
+mtime_ms = 1796928502183
+storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:439482f1-6578-43b8-9b74-2a0f15d228cf/616a9b06-ca63-41fa-91ed-c6ffbc77d9f8/8bce761c-641c-495f-90b4-679386606209"
+storage_version_token = "1797334722530168"
 content_type = "image/png"
 
 [[outputs]]
