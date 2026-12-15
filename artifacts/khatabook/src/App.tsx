@@ -567,7 +567,7 @@ function AppSplash() {
   return (
     <div className="h-[100dvh] w-full bg-gradient-to-b from-[#1B3A6B] to-[#2a5298] flex flex-col items-center justify-center">
       <img
-        src={`${basePath}/logo-icon.svg`}
+        src={`${basePath}/icon-512.png`}
         alt="Banglakhata"
         className="w-20 h-20 mb-5 drop-shadow-xl"
       />

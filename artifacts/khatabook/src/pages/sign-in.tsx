@@ -31,7 +31,7 @@ export function SignInPage() {
         {/* Brand logo */}
         <div className="sign-in-brand mb-8 flex flex-col items-center gap-4">
           <img
-            src={`${basePath}/logo-icon.svg`}
+            src={`${basePath}/icon-512.png`}
             alt="Banglakhata"
             className="w-24 h-24 drop-shadow-xl"
           />

@@ -8,14 +8,14 @@ export function LandingPage() {
     <div className="min-h-[100dvh] w-full bg-gradient-to-b from-[#0f2444] via-[#1B3A6B] to-[#2a5298] flex flex-col items-center">
       <nav className="w-full max-w-5xl flex items-center justify-between px-6 py-5">
         <div className="flex items-center gap-2.5">
-          <img src={`${basePath}/logo-icon.svg`} alt="BanglaKhata" className="w-8 h-8" />
+          <img src={`${basePath}/icon-512.png`} alt="BanglaKhata" className="w-8 h-8" />
           <span className="text-white font-bold text-lg tracking-tight">BanglaKhata</span>
         </div>
       </nav>
 
       <main className="flex-1 flex flex-col items-center justify-center text-center px-6 py-16 max-w-2xl">
         <img
-          src={`${basePath}/logo-icon.svg`}
+          src={`${basePath}/icon-512.png`}
           alt="BanglaKhata"
           className="w-24 h-24 mb-8 drop-shadow-2xl"
         />

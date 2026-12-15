@@ -23,7 +23,7 @@ export function PublicPageShell({ title, description, children }: PublicPageShel
               className="flex items-center gap-2.5"
             >
               <img
-                src={`${basePath}/logo-icon.svg`}
+                src={`${basePath}/icon-512.png`}
                 alt="BanglaKhata"
                 width={32}
                 height={32}

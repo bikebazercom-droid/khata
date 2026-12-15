@@ -34,7 +34,7 @@ function offlineShell() {
           const relative = path.posix.join(folder, entry.name);
           if (entry.isDirectory()) result.push(...await files(relative));
           else if (relative === 'index.html' || relative === 'manifest.webmanifest' ||
-            relative === 'logo.svg' || relative === 'logo-icon.svg' || relative === 'favicon.svg' ||
+            relative === 'favicon.png' ||
             relative === 'icon-192.png' || relative === 'icon-512.png' ||
             relative.startsWith('assets/') || relative.startsWith('fonts/') || relative.startsWith('sounds/')) result.push(relative);
         }

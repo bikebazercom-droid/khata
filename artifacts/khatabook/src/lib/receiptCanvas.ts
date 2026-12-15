@@ -157,7 +157,7 @@ export async function generateReceiptBlob(data: ReceiptData): Promise<Blob> {
     await document.fonts.ready;
   }
 
-  const logoImg = await tryLoadImage(`${data.base}/logo-icon.svg`);
+  const logoImg = await tryLoadImage(`${data.base}/icon-512.png`);
 
   const DH      = detailH(data);
   const TOTAL_H = H_HEADER + H_STORE + H_AMOUNT + DH + H_FOOTER;

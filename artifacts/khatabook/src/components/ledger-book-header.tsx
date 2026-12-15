@@ -17,7 +17,7 @@ export function LedgerBookHeader({
   return (
     <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2">
       <img
-        src={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/logo-icon.svg`}
+        src={`${import.meta.env.BASE_URL.replace(/\/$/, '')}/icon-512.png`}
         alt="Banglakhata"
         className="h-8 w-8 shrink-0 sm:h-9 sm:w-9"
       />
