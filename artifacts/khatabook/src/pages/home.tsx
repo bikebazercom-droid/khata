@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import { useBusinessContext } from '@/lib/businessContext';
@@ -49,6 +49,7 @@ import {
 import { addPdfLinkAnnotations } from '@/lib/pdf-link-annotations';
 import { buildPortablePdfFilename } from '@/lib/report-filename';
 import { DashboardSummaryCard } from '@/components/dashboard-summary-card';
+import { getHomeListScrollTop, saveHomeListScrollTop } from '@/lib/home-list-scroll';
 
 function partyBalanceFontSize(value: string): string {
   const widthInEm = Array.from(value).reduce((width, character) => {
@@ -67,6 +68,8 @@ export function HomeView() {
   const { isAuthenticated, role: userRole, userId, businessId, businessName, needsBookName } = useAppAuth();
   const queryClient = useQueryClient();
   const activeBusinessId = selectedBusinessId ?? businessId;
+  const homeListScrollScope = activeBusinessId ?? '__default_business__';
+  const partyListRef = useRef<HTMLDivElement>(null);
   const activeBusiness = businesses.find((b) => b.id === activeBusinessId);
   const [role, setRole] = useState<PartyRole>(PartyRole.CUSTOMER);
   const [search, setSearch] = useState('');
@@ -283,6 +286,11 @@ export function HomeView() {
   // Search the already-loaded role list locally for immediate results online
   // and offline; do not issue a network query for every keystroke.
   const rawParties = locallyFilteredParties;
+
+  useLayoutEffect(() => {
+    const list = partyListRef.current;
+    if (list) list.scrollTop = getHomeListScrollTop(homeListScrollScope);
+  }, [homeListScrollScope, summaryParties.length]);
 
   useEffect(() => {
     if (userRole !== 'owner' || !userId || !selectedBusinessId) return;
@@ -829,7 +837,11 @@ export function HomeView() {
       )}
 
       {/* Contact feed list */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch] bg-white pb-24">
+      <div
+        ref={partyListRef}
+        onScroll={(event) => saveHomeListScrollTop(homeListScrollScope, event.currentTarget.scrollTop)}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch] bg-white pb-24"
+      >
         {parties.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-64 text-slate-400 px-8 text-center">
             <div className="w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center mb-3">
