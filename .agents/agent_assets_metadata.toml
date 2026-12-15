@@ -182,3 +182,17 @@ mtime_ms = 1796899389955
 storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:439482f1-6578-43b8-9b74-2a0f15d228cf/2cd4c988-b66a-4d5e-a01e-25a9dd92eec2/1c3efdef-e8bf-4e33-91ed-fee0d21d2308"
 storage_version_token = "1796899402744109"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "cPDsRMMxbBkw0bFyGCZJn"
+uri = "file://attached_assets/old-banglakhata-icon.png"
+type = "image"
+title = "বাংলা খাতার পুরোনো app icon"
+description = "আগের open-book icon — 1024 × 1024 PNG।"
+logical_id = "1af4a7cc-cad5-4484-b1a2-2111fe3a05dd"
+content_hash = "sha256:336fdb6039613bf65858784f9b530a34f2ad753dc75565a7ff5ec828498ae960"
+size = 866018
+mtime_ms = 1797334783240
+storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:439482f1-6578-43b8-9b74-2a0f15d228cf/1af4a7cc-cad5-4484-b1a2-2111fe3a05dd/87576477-2ebe-4610-8d5f-400a457a1508"
+storage_version_token = "1797334795595690"
+content_type = "image/png"
