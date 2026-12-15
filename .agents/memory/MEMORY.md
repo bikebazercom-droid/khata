@@ -57,3 +57,4 @@
 - [Shared-ledger live access](ledger-live-access.md) — staff headers show the assigned book name; entries update lists, balances, and detail views across authorized sessions.
 - [Installed app branding](installed-app-branding.md) — the launcher must use the same blue ledger artwork as the Google Play listing, not the older open-book illustration.
 - [Expo package-manager runtime](expo-package-manager-runtime.md) — match the pnpm pin to the managed workflow runtime; a different pin triggered recursive self-installation here.
+- [Fast ledger relaunch](online-ledger-cache.md) — restore only the signed-in user's business-scoped snapshots immediately, then mark them stale online for server refresh.

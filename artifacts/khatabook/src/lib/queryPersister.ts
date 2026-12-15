@@ -72,10 +72,7 @@ export async function restorePersistedQueries(
   businessId: string,
 ): Promise<void> {
   setQueryPersistenceScope(actorId, businessId);
-  if (typeof navigator === 'undefined' || navigator.onLine) {
-    await clearPersistedPartyQueries(actorId, businessId);
-    return;
-  }
+  const isOnline = typeof navigator !== 'undefined' && navigator.onLine;
   const database = await openDatabase();
   const snapshots = await new Promise<PersistedQuery[]>((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, 'readonly');
@@ -85,10 +82,15 @@ export async function restorePersistedQueries(
   });
   for (const snapshot of snapshots) {
     if (snapshot.actorId !== actorId || snapshot.businessId !== businessId) continue;
+    if (!Array.isArray(snapshot.queryKey)) continue;
     if (!cacheableForScope(snapshot.queryKey, businessId)) continue;
     // A delayed IndexedDB read must never overwrite a live query response.
     if (queryClient.getQueryState(snapshot.queryKey)?.data !== undefined) continue;
-    queryClient.setQueryData(snapshot.queryKey, snapshot.data, { updatedAt: snapshot.updatedAt });
+    // Reuse the last view immediately on launch, but make online snapshots stale
+    // so TanStack Query refreshes them from the server in the background.
+    queryClient.setQueryData(snapshot.queryKey, snapshot.data, {
+      updatedAt: isOnline ? 0 : snapshot.updatedAt,
+    });
   }
 }
 

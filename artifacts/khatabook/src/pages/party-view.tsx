@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useRoute, Link, useLocation } from 'wouter';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   useGetParty,
   useListLedgerEntries,
@@ -12,6 +13,7 @@ import {
   getListPartiesQueryKey,
   getListLedgerEntriesQueryKey,
   LedgerEntryType,
+  type Party,
 } from '@workspace/api-client-react';
 import {
   ChevronLeft,
@@ -146,6 +148,19 @@ export function PartyView() {
   const amountColumnWidth = currencyAmountColumnWidth(viewportWidth);
   const { role: userRole, userId, businessId } = useAppAuth();
   const { selectedBusinessId, businesses } = useBusinessContext();
+  const queryClient = useQueryClient();
+  const cachedParty = id
+    ? queryClient.getQueriesData<Party[]>({ queryKey: getListPartiesQueryKey() })
+      .filter(([queryKey]) => {
+        const scope = queryKey[queryKey.length - 1];
+        return typeof scope === 'object' && scope !== null &&
+          'activeBusinessId' in scope &&
+          (scope as { activeBusinessId?: unknown }).activeBusinessId ===
+            (selectedBusinessId ?? '__default_business__');
+      })
+      .map(([, parties]) => parties?.find((candidate) => candidate.id === id))
+      .find((candidate): candidate is Party => candidate !== undefined)
+    : undefined;
   const ledgerScrollScope = `party-ledger:${id ?? ''}:${selectedBusinessId ?? businessId ?? '__default_business__'}`;
   const ledgerScrollRef = useRef<HTMLDivElement>(null);
   const restoredLedgerScopeRef = useRef<string | null>(null);
@@ -177,7 +192,8 @@ export function PartyView() {
     };
   }, [userId, selectedBusinessId, id]);
 
-  const { data: party, isLoading: partyLoading } = useGetParty(id || '', { query: { enabled: !!id, queryKey: businessScopedQueryKey(getGetPartyQueryKey(id || ''), selectedBusinessId) } });
+  const { data: fetchedParty, isLoading: partyLoading } = useGetParty(id || '', { query: { enabled: !!id, queryKey: businessScopedQueryKey(getGetPartyQueryKey(id || ''), selectedBusinessId) } });
+  const party = fetchedParty ?? cachedParty;
   const { data: serverEntries = [], isLoading: entriesLoading } = useListLedgerEntries(id || '', { query: { enabled: !!id, queryKey: businessScopedQueryKey(getListLedgerEntriesQueryKey(id || ''), selectedBusinessId) } });
   const { data: settings } = useGetBusinessSettings({ query: { enabled: userRole === 'owner', queryKey: businessScopedQueryKey(getGetBusinessSettingsQueryKey(), selectedBusinessId) } });
   const { data: reportBranding } = useGetPublicReportBranding({

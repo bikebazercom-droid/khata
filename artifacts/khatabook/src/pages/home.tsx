@@ -9,6 +9,9 @@ import {
   useListParties,
   getListPartiesQueryKey,
   getGetPartyQueryKey,
+  getListLedgerEntriesQueryKey,
+  getGetPartyQueryOptions,
+  getListLedgerEntriesQueryOptions,
   useUpdateParty,
   useGetBusinessSettings,
   useGetPublicReportBranding,
@@ -79,16 +82,35 @@ export function HomeView() {
   const partyListRef = useRef<HTMLDivElement>(null);
   const homeListUserInteractedRef = useRef(false);
   const homeListResizeObserverRef = useRef<ResizeObserver | null>(null);
+  const homeListMutationObserverRef = useRef<MutationObserver | null>(null);
   const stopHomeListAutoRestore = useCallback(() => {
     homeListUserInteractedRef.current = true;
     homeListResizeObserverRef.current?.disconnect();
     homeListResizeObserverRef.current = null;
+    homeListMutationObserverRef.current?.disconnect();
+    homeListMutationObserverRef.current = null;
   }, []);
+  const prefetchPartyData = useCallback((partyId: string) => {
+    void queryClient.prefetchQuery(getGetPartyQueryOptions(partyId, {
+      query: {
+        queryKey: businessScopedQueryKey(getGetPartyQueryKey(partyId), selectedBusinessId),
+      },
+    }));
+    void queryClient.prefetchQuery(getListLedgerEntriesQueryOptions(partyId, {
+      query: {
+        queryKey: businessScopedQueryKey(
+          getListLedgerEntriesQueryKey(partyId),
+          selectedBusinessId,
+        ),
+      },
+    }));
+  }, [queryClient, selectedBusinessId]);
   const activeBusiness = businesses.find((b) => b.id === activeBusinessId);
   const [role, setRole] = useState<PartyRole>(PartyRole.CUSTOMER);
   const [search, setSearch] = useState('');
   const [location, navigate] = useLocation();
   const openPartyFromHome = useCallback((partyId: string) => {
+    prefetchPartyData(partyId);
     const list = partyListRef.current;
     if (list) {
       const row = Array.from(list.querySelectorAll<HTMLElement>('[data-party-id]'))
@@ -103,7 +125,7 @@ export function HomeView() {
       });
     }
     navigate(`/party/${partyId}`);
-  }, [homeListScrollScope, navigate]);
+  }, [homeListScrollScope, navigate, prefetchPartyData]);
   const openNotifiedParty = useCallback((notificationBusinessId: string, partyId: string) => {
     if (selectedBusinessId !== notificationBusinessId) setSelectedBusiness(notificationBusinessId);
     openPartyFromHome(partyId);
@@ -326,7 +348,9 @@ export function HomeView() {
     let cancelled = false;
     let restoreFrame = 0;
     let correctionFrame = 0;
+    let mutationFrame = 0;
     let resizeObserver: ResizeObserver | null = null;
+    let mutationObserver: MutationObserver | null = null;
 
     const keepSavedPartyInPlace = () => {
       if (
@@ -348,6 +372,11 @@ export function HomeView() {
         list.scrollTop = correctedScrollTop;
       }
     };
+    const onAutomaticScroll = () => keepSavedPartyInPlace();
+    const scheduleAnchorCorrection = () => {
+      if (mutationFrame) window.cancelAnimationFrame(mutationFrame);
+      mutationFrame = window.requestAnimationFrame(keepSavedPartyInPlace);
+    };
 
     const frame = window.requestAnimationFrame(() => {
       if (cancelled || homeListUserInteractedRef.current) return;
@@ -355,12 +384,20 @@ export function HomeView() {
       correctionFrame = window.requestAnimationFrame(() => {
         if (cancelled || homeListUserInteractedRef.current) return;
         keepSavedPartyInPlace();
-        if (!savedPosition.anchorId || typeof ResizeObserver === 'undefined') return;
-        resizeObserver = new ResizeObserver(keepSavedPartyInPlace);
-        list.querySelectorAll<HTMLElement>('[data-party-id]').forEach((row) => {
-          resizeObserver?.observe(row);
-        });
-        homeListResizeObserverRef.current = resizeObserver;
+        if (!savedPosition.anchorId) return;
+        if (typeof ResizeObserver !== 'undefined') {
+          resizeObserver = new ResizeObserver(keepSavedPartyInPlace);
+          list.querySelectorAll<HTMLElement>('[data-party-id]').forEach((row) => {
+            resizeObserver?.observe(row);
+          });
+          homeListResizeObserverRef.current = resizeObserver;
+        }
+        list.addEventListener('scroll', onAutomaticScroll, { passive: true });
+        if (typeof MutationObserver !== 'undefined') {
+          mutationObserver = new MutationObserver(scheduleAnchorCorrection);
+          mutationObserver.observe(list, { childList: true, subtree: true });
+          homeListMutationObserverRef.current = mutationObserver;
+        }
       });
     });
     restoreFrame = frame;
@@ -368,9 +405,15 @@ export function HomeView() {
       cancelled = true;
       window.cancelAnimationFrame(restoreFrame);
       window.cancelAnimationFrame(correctionFrame);
+      window.cancelAnimationFrame(mutationFrame);
       resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+      list.removeEventListener('scroll', onAutomaticScroll);
       if (homeListResizeObserverRef.current === resizeObserver) {
         homeListResizeObserverRef.current = null;
+      }
+      if (homeListMutationObserverRef.current === mutationObserver) {
+        homeListMutationObserverRef.current = null;
       }
     };
   }, [homeListScrollScope, isFetchingParties, summaryParties]);
@@ -950,6 +993,10 @@ export function HomeView() {
                 data-party-id={party.id}
                 role="button"
                 tabIndex={0}
+                onPointerDown={(event) => {
+                  if ((event.target as HTMLElement).closest('button')) return;
+                  prefetchPartyData(party.id);
+                }}
                 onClick={() => openPartyFromHome(party.id)}
                 onKeyDown={(e) => e.key === 'Enter' && openPartyFromHome(party.id)}
                 className={cn(

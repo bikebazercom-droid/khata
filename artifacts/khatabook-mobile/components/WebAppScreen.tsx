@@ -534,6 +534,8 @@ export function WebAppScreen() {
       if (!webAppUrl || (sourceUrl && !hasSameOrigin(sourceUrl, webAppUrl))) return;
       if (pushMessage.type === 'banglakhata-web-ready') {
         webPageReady.current = true;
+        setLoading(false);
+        setLoadFailed(false);
         sendPendingPushNavigation();
         void requestOwnerPushToken(false);
       } else {
@@ -546,6 +548,8 @@ export function WebAppScreen() {
       playSuccessSound();
     }
   }, [
+    setLoadFailed,
+    setLoading,
     nativeAuth?.acceptSession,
     nativeAuth?.clearNativeSession,
     playSuccessSound,

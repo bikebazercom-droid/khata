@@ -1,7 +1,14 @@
 import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-type Snapshot = { key: string; actorId: string; businessId: string };
+type Snapshot = {
+  key: string;
+  actorId: string;
+  businessId: string;
+  queryKey?: readonly unknown[];
+  data?: unknown;
+  updatedAt?: number;
+};
 const snapshots = new Map<string, Snapshot>();
 beforeEach(() => {
   vi.resetModules();
@@ -69,5 +76,46 @@ describe('revoked ledger cache cleanup', () => {
     await vi.waitFor(() => expect(snapshots.size).toBe(1));
     expect([...snapshots.values()][0]!.businessId).toBe('personal');
     stop();
+  });
+});
+
+describe('saved ledger cache restoration', () => {
+  it('shows the matching saved view immediately online and marks it stale', async () => {
+    const cache = await import('./queryPersister');
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { staleTime: 5 * 60 * 1000 } },
+    });
+    const queryKey = [
+      '/api/parties',
+      { role: 'CUSTOMER' },
+      { activeBusinessId: 'book-1' },
+    ] as const;
+    const savedParties = [{ id: 'party-1', name: 'Shakil' }];
+    snapshots.set('owner:book-1:parties', {
+      key: 'owner:book-1:parties',
+      actorId: 'owner',
+      businessId: 'book-1',
+      queryKey,
+      data: savedParties,
+      updatedAt: Date.now(),
+    });
+    snapshots.set('other-owner:book-1:parties', {
+      key: 'other-owner:book-1:parties',
+      actorId: 'other-owner',
+      businessId: 'book-1',
+      queryKey,
+      data: [{ id: 'private-party', name: 'Private' }],
+      updatedAt: Date.now(),
+    });
+    vi.stubGlobal('navigator', { onLine: true });
+
+    await cache.restorePersistedQueries(queryClient, 'owner', 'book-1');
+
+    expect(queryClient.getQueryData(queryKey)).toEqual(savedParties);
+    expect(queryClient.getQueryState(queryKey)?.dataUpdatedAt).toBe(0);
+    expect(snapshots.has('owner:book-1:parties')).toBe(true);
+    expect(queryClient.getQueryData(queryKey)).not.toEqual([
+      { id: 'private-party', name: 'Private' },
+    ]);
   });
 });

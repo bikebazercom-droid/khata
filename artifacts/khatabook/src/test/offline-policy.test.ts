@@ -91,7 +91,7 @@ describe('offline query snapshots', () => {
     await clear();
   });
 
-  it('does not restore stale party lists while online and removes that business snapshot', async () => {
+  it('restores party data immediately online but marks it stale for server refresh', async () => {
     const {
       setQueryPersistenceScope: setScope,
       persistCache: attachPersister,
@@ -108,8 +108,11 @@ describe('offline query snapshots', () => {
     const restored = new QueryClient();
     await restore(restored, 'actor-A', 'business-A');
 
-    expect(restored.getQueryData(partyKey)).toBeUndefined();
-    expect(records.size).toBe(0);
+    expect(restored.getQueryData(partyKey)).toEqual([
+      { id: 'deleted-party', name: 'Outdated result' },
+    ]);
+    expect(restored.getQueryState(partyKey)?.dataUpdatedAt).toBe(0);
+    expect(records.size).toBe(1);
     unsubscribe();
     queryClient.clear();
     restored.clear();

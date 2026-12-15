@@ -73,6 +73,17 @@ const NotFound = lazyWithChunkRecovery(() => import('@/pages/not-found'));
 
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
 
+// This app owns its nested list scroll positions. Letting the WebView restore
+// browser history scroll as well can move the list after React restores it.
+if (typeof window !== 'undefined' && 'scrollRestoration' in window.history) {
+  window.history.scrollRestoration = 'manual';
+}
+
+// The first authenticated route is almost always Home. Start downloading it
+// while auth and the first API request are settling, rather than waiting for
+// the router to reach its lazy boundary.
+void import('@/pages/home').catch(() => {});
+
 // ─── Query client ─────────────────────────────────────────────────────────────
 
 const queryClient = new QueryClient({
@@ -796,6 +807,7 @@ function AppRouter({ onNetworkFailure, onSettled }: { onNetworkFailure: () => vo
         <ConnectionStateProvider>
         <RealtimeSyncManager />
         <NativePushRegistrationManager />
+        <PrimaryRouteChunkPreloader />
         <TooltipProvider>
           <Suspense fallback={<AppSplash />}>
             <Switch>
@@ -872,6 +884,23 @@ function AppRouter({ onNetworkFailure, onSettled }: { onNetworkFailure: () => vo
       )}
     </>
   );
+}
+
+function PrimaryRouteChunkPreloader() {
+  const { isAuthenticated } = useAppAuth();
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    // These routes are the common next screens after Home. Warm their chunks
+    // once authenticated so navigation does not replace the page with a
+    // full-screen suspense splash.
+    void import('@/pages/party-view').catch(() => {});
+    void import('@/pages/transaction-detail').catch(() => {});
+    void import('@/pages/report-view').catch(() => {});
+    void import('@/pages/party-report-view').catch(() => {});
+  }, [isAuthenticated]);
+
+  return null;
 }
 
 function AppClient() {
