@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useRoute, Link, useLocation } from 'wouter';
 import {
   useGetParty,
@@ -53,6 +53,7 @@ import { mergeLedgerEntries, projectPartyBalance, queuedEntriesForParty } from '
 import { shareGeneratedFileWithNative } from '@/lib/native-file-export';
 import { addPdfLinkAnnotations } from '@/lib/pdf-link-annotations';
 import { splitAdjustmentDescription } from '@/lib/adjustment-display';
+import { getRouteScrollTop, saveRouteScrollTop } from '@/lib/route-scroll-position';
 
 /**
  * The entry's real transaction date. Users can backdate/forward-date an
@@ -138,8 +139,10 @@ export function PartyView() {
     return () => window.removeEventListener('resize', updateViewportWidth);
   }, []);
   const amountColumnWidth = currencyAmountColumnWidth(viewportWidth);
-  const { role: userRole, userId } = useAppAuth();
+  const { role: userRole, userId, businessId } = useAppAuth();
   const { selectedBusinessId, businesses } = useBusinessContext();
+  const ledgerScrollScope = `party-ledger:${id ?? ''}:${selectedBusinessId ?? businessId ?? '__default_business__'}`;
+  const ledgerScrollRef = useRef<HTMLDivElement>(null);
   const [pendingEntries, setPendingEntries] = useState<QueuedEntry[]>([]);
   useEffect(() => {
     setPendingEntries([]);
@@ -185,6 +188,10 @@ export function PartyView() {
     () => mergeLedgerEntries(serverEntries, pendingEntries, id ?? ''),
     [serverEntries, pendingEntries, id],
   );
+  useLayoutEffect(() => {
+    const ledger = ledgerScrollRef.current;
+    if (ledger) ledger.scrollTop = getRouteScrollTop(ledgerScrollScope);
+  }, [entries.length, entriesLoading, ledgerScrollScope, partyLoading]);
   const queuedEntryIds = useMemo(
     () => new Set(pendingEntries.flatMap((entry) => entry.status === 'pending' ? [
       entry.id,
@@ -530,7 +537,11 @@ export function PartyView() {
       )}
 
       {/* Scrollable ledger area */}
-      <div className="flex-1 min-h-0 overflow-y-auto bg-[#F5F6F8] pb-4">
+      <div
+        ref={ledgerScrollRef}
+        onScroll={(event) => saveRouteScrollTop(ledgerScrollScope, event.currentTarget.scrollTop)}
+        className="flex-1 min-h-0 overflow-y-auto bg-[#F5F6F8] pb-4"
+      >
         {entriesLoading ? (
           <div className="flex justify-center p-12">
             <div className="animate-pulse w-8 h-8 rounded-full bg-slate-200"></div>

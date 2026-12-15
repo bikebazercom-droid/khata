@@ -49,7 +49,7 @@ import {
 import { addPdfLinkAnnotations } from '@/lib/pdf-link-annotations';
 import { buildPortablePdfFilename } from '@/lib/report-filename';
 import { DashboardSummaryCard } from '@/components/dashboard-summary-card';
-import { getHomeListScrollTop, saveHomeListScrollTop } from '@/lib/home-list-scroll';
+import { getRouteScrollTop, saveRouteScrollTop } from '@/lib/route-scroll-position';
 
 function partyBalanceFontSize(value: string): string {
   const widthInEm = Array.from(value).reduce((width, character) => {
@@ -68,7 +68,7 @@ export function HomeView() {
   const { isAuthenticated, role: userRole, userId, businessId, businessName, needsBookName } = useAppAuth();
   const queryClient = useQueryClient();
   const activeBusinessId = selectedBusinessId ?? businessId;
-  const homeListScrollScope = activeBusinessId ?? '__default_business__';
+  const homeListScrollScope = `home-list:${activeBusinessId ?? '__default_business__'}`;
   const partyListRef = useRef<HTMLDivElement>(null);
   const activeBusiness = businesses.find((b) => b.id === activeBusinessId);
   const [role, setRole] = useState<PartyRole>(PartyRole.CUSTOMER);
@@ -289,7 +289,7 @@ export function HomeView() {
 
   useLayoutEffect(() => {
     const list = partyListRef.current;
-    if (list) list.scrollTop = getHomeListScrollTop(homeListScrollScope);
+    if (list) list.scrollTop = getRouteScrollTop(homeListScrollScope);
   }, [homeListScrollScope, summaryParties.length]);
 
   useEffect(() => {
@@ -839,7 +839,7 @@ export function HomeView() {
       {/* Contact feed list */}
       <div
         ref={partyListRef}
-        onScroll={(event) => saveHomeListScrollTop(homeListScrollScope, event.currentTarget.scrollTop)}
+        onScroll={(event) => saveRouteScrollTop(homeListScrollScope, event.currentTarget.scrollTop)}
         className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch] bg-white pb-24"
       >
         {parties.length === 0 ? (
