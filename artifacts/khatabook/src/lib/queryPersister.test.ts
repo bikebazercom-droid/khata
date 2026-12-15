@@ -90,13 +90,26 @@ describe('saved ledger cache restoration', () => {
       { role: 'CUSTOMER' },
       { activeBusinessId: 'book-1' },
     ] as const;
+    const ledgerKey = [
+      '/api/parties/party-1/ledger-entries',
+      { activeBusinessId: 'book-1' },
+    ] as const;
     const savedParties = [{ id: 'party-1', name: 'Shakil' }];
+    const savedEntries = [{ id: 'entry-1', partyId: 'party-1' }];
     snapshots.set('owner:book-1:parties', {
       key: 'owner:book-1:parties',
       actorId: 'owner',
       businessId: 'book-1',
       queryKey,
       data: savedParties,
+      updatedAt: Date.now(),
+    });
+    snapshots.set('owner:book-1:ledger', {
+      key: 'owner:book-1:ledger',
+      actorId: 'owner',
+      businessId: 'book-1',
+      queryKey: ledgerKey,
+      data: savedEntries,
       updatedAt: Date.now(),
     });
     snapshots.set('other-owner:book-1:parties', {
@@ -113,6 +126,8 @@ describe('saved ledger cache restoration', () => {
 
     expect(queryClient.getQueryData(queryKey)).toEqual(savedParties);
     expect(queryClient.getQueryState(queryKey)?.dataUpdatedAt).toBe(0);
+    expect(queryClient.getQueryData(ledgerKey)).toEqual(savedEntries);
+    expect(queryClient.getQueryState(ledgerKey)?.dataUpdatedAt).toBe(0);
     expect(snapshots.has('owner:book-1:parties')).toBe(true);
     expect(queryClient.getQueryData(queryKey)).not.toEqual([
       { id: 'private-party', name: 'Private' },

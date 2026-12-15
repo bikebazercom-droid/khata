@@ -18,6 +18,8 @@ const DB_NAME = 'banglakhata-offline-cache';
 const STORE_NAME = 'queries';
 const CACHEABLE_QUERY_KEYS = new Set([
   '/api/parties',
+  '/api/dashboard/summary',
+  '/api/settings',
   'getParty',
   'listLedgerEntries',
   'getDashboardSummary',
@@ -52,7 +54,9 @@ function openDatabase(): Promise<IDBDatabase> {
 function cacheableForScope(queryKey: readonly unknown[], businessId: string): boolean {
   const firstKey = queryKey[0];
   const finalKey = queryKey[queryKey.length - 1];
-  if (typeof firstKey !== 'string' || !CACHEABLE_QUERY_KEYS.has(firstKey)) return false;
+  if (typeof firstKey !== 'string') return false;
+  const isPartyDetailPath = /^\/api\/parties\/[^/]+(?:\/ledger-entries)?$/.test(firstKey);
+  if (!CACHEABLE_QUERY_KEYS.has(firstKey) && !isPartyDetailPath) return false;
   if (typeof finalKey !== 'object' || finalKey === null || !('activeBusinessId' in finalKey)) return false;
   return (finalKey as { activeBusinessId?: unknown }).activeBusinessId ===
     (businessId || '__default_business__');
