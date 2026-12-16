@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  createLedgerEntry,
   useListParties,
   useListAdjustmentTargets,
   getListAdjustmentTargetsQueryKey,
@@ -39,6 +40,7 @@ import { useConnectionState } from '@/context/connection-state';
 import { queueEntry, updatePendingEntry, type QueuedEntry } from '@/lib/entryOutbox';
 import { restorePartyListCaches, touchPartyActivityInListCaches } from '@/lib/partyOutbox';
 import { isLedgerAmountLimitError } from '@/lib/ledgerSaveError';
+import { isTransientNetworkError } from '@/lib/offlineErrors';
 import { readOfflineIdentity } from '@/lib/offlineSession';
 import { useLanguage } from '@/lib/i18n';
 
@@ -168,7 +170,7 @@ export function TransactionEntryScreen({
 }) {
   const isEditMode = !!initialEntry;
   const { t, formatCurrency, isEnglish } = useLanguage();
-  const { role: userRole, adjustmentPartyIds, userId } = useAppAuth();
+  const { role: userRole, adjustmentPartyIds, userId, businessId } = useAppAuth();
   const { selectedBusinessId } = useBusinessContext();
   const { isOnline } = useConnectionState();
   const canAdjustSource = userRole === 'owner' || adjustmentPartyIds.includes(partyId);
@@ -181,9 +183,8 @@ export function TransactionEntryScreen({
    *  handleUpdate can keep it unchanged when the user hasn't replaced it. */
   const originalBillImagePathRef = useRef<string | null>(initialEntry?.billImage ?? null);
   const queryClient = useQueryClient();
-  // New entries are committed to IndexedDB before the form closes. They
-  // remain visibly pending and never affect the confirmed server balance
-  // until the outbox receives acknowledgement and refetches the ledger.
+  // New online entries are committed directly; offline drafts stay local
+  // until the shared outbox can safely replay them.
 
   // In edit mode: pre-populate the expression with the existing amount so the
   // user sees the current value immediately when the screen opens.
@@ -1059,7 +1060,7 @@ export function TransactionEntryScreen({
         clientRequestId: requestId,
       };
       const savedIdentity = readOfflineIdentity();
-      const activeBusinessId = selectedBusinessId ?? savedIdentity?.businessId ?? null;
+      const activeBusinessId = selectedBusinessId ?? businessId ?? savedIdentity?.businessId ?? null;
       const saveOfflineDraft = async () => {
         const actorId = userId ?? savedIdentity?.userId;
         const businessId = activeBusinessId;
@@ -1076,15 +1077,64 @@ export function TransactionEntryScreen({
         });
       };
 
-      // Persist before closing so the party view can immediately merge this
-      // into its normal ledger list and projected balance. The shared sync
-      // manager replays the same idempotent request in the background.
-      await saveOfflineDraft();
+      // Online writes go straight to the API so the server commits and
+      // broadcasts them without waiting behind older offline drafts. The
+      // stable request ID makes a retry safe if the response is lost.
+      // Keep the local-first outbox path for known-offline devices, failed
+      // bill-image uploads, and transient network failures.
+      let savedOnline = false;
+      if (navigator.onLine !== false && !(capturedBase64 && !billImage)) {
+        const controller = new AbortController();
+        let timedOut = false;
+        const timeout = window.setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, 5_000);
+        try {
+          const savedEntry = await createLedgerEntry(partyId, requestData, {
+            signal: controller.signal,
+            headers: { 'x-business-id': activeBusinessId ?? '' },
+          });
+          const entriesKey = businessScopedQueryKey(getListLedgerEntriesQueryKey(partyId), activeBusinessId);
+          queryClient.setQueryData<LedgerEntry[]>(entriesKey, (old) => {
+            if (!Array.isArray(old)) return old;
+            return [savedEntry, ...old.filter((entry) => entry.id !== savedEntry.id)]
+              .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+          });
+          savedOnline = true;
+        } catch (error) {
+          if (!timedOut && !isTransientNetworkError(error)) throw error;
+        } finally {
+          window.clearTimeout(timeout);
+        }
+      }
+
+      if (!savedOnline) await saveOfflineDraft();
       touchPartyActivityInListCaches(
         queryClient,
         activeBusinessId,
         [partyId, isTransferMode ? transferPartyId : null].filter((id): id is string => Boolean(id)),
       );
+      if (savedOnline) {
+        const affectedPartyIds = new Set([
+          partyId,
+          isTransferMode ? transferPartyId : null,
+        ].filter((id): id is string => Boolean(id)));
+        for (const affectedPartyId of affectedPartyIds) {
+          void queryClient.invalidateQueries({
+            queryKey: businessScopedQueryKey(getListLedgerEntriesQueryKey(affectedPartyId), activeBusinessId),
+          });
+          void queryClient.invalidateQueries({
+            queryKey: businessScopedQueryKey(getGetPartyQueryKey(affectedPartyId), activeBusinessId),
+          });
+        }
+        void queryClient.invalidateQueries({
+          queryKey: businessScopedQueryKey(getListPartiesQueryKey(), activeBusinessId),
+        });
+        void queryClient.invalidateQueries({
+          queryKey: businessScopedQueryKey(getGetDashboardSummaryQueryKey(), activeBusinessId),
+        });
+      }
       createRequestRef.current = null;
       uploadedCreateImageRef.current = null;
       pendingBase64Ref.current = null;
@@ -1104,7 +1154,7 @@ export function TransactionEntryScreen({
     } finally {
       savingRef.current = false;
     }
-  }, [memoryHistory.length, memoryValue, expression, partyId, partyRole, partyRoleLabel, transferPartyList, type, description, dueDate, clearMemory, closeEntryScreen, isTransferMode, transferPartyId, canAdjustSource, userRole, adjustmentPartyIds, userId, selectedBusinessId, queryClient, selectedBillFile]);
+  }, [memoryHistory.length, memoryValue, expression, partyId, partyRole, partyRoleLabel, transferPartyList, type, description, dueDate, clearMemory, closeEntryScreen, isTransferMode, transferPartyId, canAdjustSource, userRole, adjustmentPartyIds, userId, businessId, selectedBusinessId, queryClient, selectedBillFile]);
 
   return (
     <div className="absolute inset-0 z-50 bg-[#f8fafc] flex flex-col">

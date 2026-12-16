@@ -197,11 +197,12 @@ describe('browser ledger entry submission', () => {
     expect(mocks.createLedgerEntry).not.toHaveBeenCalled();
 
     saveEntry();
-    await waitFor(() => expect(mocks.queueEntry).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ description: 'পণ্য: চাল\nবিল নং: ১২৩' }),
-      }),
+    await waitFor(() => expect(mocks.createLedgerEntry).toHaveBeenCalledWith(
+      PARTY_ID,
+      expect.objectContaining({ description: 'পণ্য: চাল\nবিল নং: ১২৩' }),
+      expect.objectContaining({ headers: { 'x-business-id': 'business-1' } }),
     ));
+    expect(mocks.queueEntry).not.toHaveBeenCalled();
   });
 
   it('keeps the date, bill, and adjustment controls in the details scrolling area', () => {
@@ -245,11 +246,11 @@ describe('browser ledger entry submission', () => {
     enterAmount();
     saveEntry();
 
-    await waitFor(() => expect(mocks.queueEntry).toHaveBeenCalledOnce());
+    await waitFor(() => expect(mocks.createLedgerEntry).toHaveBeenCalledOnce());
     expect(successToast).not.toHaveBeenCalled();
   });
 
-  it('queues a large online entry immediately while background sync starts', async () => {
+  it('sends a large online entry directly to the server', async () => {
     const { onClose } = renderEntry();
     fireEvent.change(screen.getByRole('textbox', { name: 'পরিমাণ লিখুন' }), {
       target: { value: '20000000000' },
@@ -258,12 +259,40 @@ describe('browser ledger entry submission', () => {
     saveEntry();
 
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(mocks.createLedgerEntry).not.toHaveBeenCalled();
+    expect(mocks.createLedgerEntry).toHaveBeenCalledWith(
+      PARTY_ID,
+      expect.objectContaining({ amount: 20_000_000_000, clientRequestId: expect.any(String) }),
+      expect.any(Object),
+    );
+    expect(mocks.queueEntry).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the local queue when an online request loses connectivity', async () => {
+    const { onClose } = renderEntry();
+    mocks.createLedgerEntry.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    enterAmount();
+
+    saveEntry();
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(mocks.createLedgerEntry).toHaveBeenCalledOnce();
     expect(mocks.queueEntry).toHaveBeenCalledWith(expect.objectContaining({
       partyId: PARTY_ID,
       status: 'pending',
-      data: expect.objectContaining({ amount: 20_000_000_000 }),
     }));
+  });
+
+  it('keeps server-rejected online entries visible for correction instead of queueing them', async () => {
+    const { onClose } = renderEntry();
+    mocks.createLedgerEntry.mockRejectedValueOnce(Object.assign(new Error('Invalid amount'), { status: 400 }));
+    enterAmount();
+
+    saveEntry();
+
+    await waitFor(() => expect(mocks.createLedgerEntry).toHaveBeenCalledOnce());
+    expect(mocks.queueEntry).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'এন্ট্রি নিশ্চিত করুন' })).toBeInTheDocument();
   });
 
   it('supports manual typing, cursor insertion, selection replacement, and one-character keypad backspace', () => {
@@ -556,7 +585,7 @@ describe('browser ledger entry submission', () => {
     });
   });
 
-  it('queues the transfer and uploaded bill path immediately for background sync', async () => {
+  it('sends a transfer and uploaded bill path directly to the server', async () => {
     const { onClose, invalidateQueries } = renderEntry();
     enterAmount();
     await attachBillImage();
@@ -568,12 +597,9 @@ describe('browser ledger entry submission', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(mocks.playTransactionSuccessSound).not.toHaveBeenCalled();
     expect(mocks.uploadBillImage).toHaveBeenCalledWith('data:image/jpeg;base64,captured-bill');
-    expect(mocks.createLedgerEntry).not.toHaveBeenCalled();
-    expect(mocks.queueEntry).toHaveBeenCalledOnce();
-    expect(mocks.queueEntry.mock.calls[0][0]).toMatchObject({
-      partyId: PARTY_ID,
-      status: 'pending',
-      data: expect.objectContaining({
+    expect(mocks.createLedgerEntry).toHaveBeenCalledWith(
+      PARTY_ID,
+      expect.objectContaining({
         type: LedgerEntryType.YOU_GAVE,
         amount: 1,
         isTransfer: true,
@@ -581,8 +607,15 @@ describe('browser ledger entry submission', () => {
         billImage: '/objects/uploads/bill-1',
         clientRequestId: expect.any(String),
       }),
+      expect.any(Object),
+    );
+    expect(mocks.queueEntry).not.toHaveBeenCalled();
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['/api/parties/source-party/ledger-entries', { activeBusinessId: 'business-1' }],
     });
-    expect(invalidateQueries).not.toHaveBeenCalled();
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['/api/parties/target-party/ledger-entries', { activeBusinessId: 'business-1' }],
+    });
   });
 
   it('keeps supplier context in the target query and excludes customer destinations', async () => {
@@ -606,12 +639,15 @@ describe('browser ledger entry submission', () => {
     saveEntry();
 
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(mocks.queueEntry.mock.calls[0][0]).toMatchObject({
-      data: expect.objectContaining({ isTransfer: true, transferPartyId: 'supplier-target' }),
-    });
+    expect(mocks.createLedgerEntry).toHaveBeenCalledWith(
+      PARTY_ID,
+      expect.objectContaining({ isTransfer: true, transferPartyId: 'supplier-target' }),
+      expect.any(Object),
+    );
   });
 
   it('keeps the form open if local draft persistence fails and reuses the request ID for retry', async () => {
+    setBrowserOnline(false);
     mocks.queueEntry.mockRejectedValueOnce(new Error('storage failure')).mockResolvedValueOnce(undefined);
     const { onClose } = renderEntry();
     enterAmount();
